@@ -58,16 +58,23 @@ export const PLAYER = {
 
 export const WEAPONS = {
   pistol: { name: 'PISTOL', ammo: 6, cooldown: 0.3, pellets: 1, spreadDeg: 0.6 },
+  revolver: { name: '.50 MAGNUM', ammo: 6, cooldown: 0.44, pellets: 1, spreadDeg: 0.15 },
   shotgun: { name: 'SHOTGUN', ammo: 2, cooldown: 0.65, pellets: 7, spreadDeg: 5.0 },
   smg: { name: 'SMG', ammo: 24, burstCount: 3, burstInterval: 0.08, cooldown: 0.4, pellets: 1, spreadDeg: 2.2 },
+  dual: { name: 'AKIMBO AUTO-9', ammo: 28, cooldown: 0.075, pellets: 1, spreadDeg: 2.1, auto: true },
   ak47: { name: 'AK-47', ammo: 30, cooldown: 0.11, pellets: 1, spreadDeg: 1.4, auto: true },
+  railgun: { name: 'HYPERION RAIL', ammo: 3, cooldown: 0.92, pellets: 1, spreadDeg: 0.0, pierce: 4 },
   rpg: { name: 'RPG-7', ammo: 2, cooldown: 1.15, blastRadius: 4.8, outerStaggerRadius: 6.8, selfDamageRadius: 2.1 },
   katana: { name: 'KATANA', ammo: 0, cooldown: 0.32, arcDeg: 110, range: 2.3 },
+  shuriken: { name: 'SHURIKEN', ammo: 5, cooldown: 0.22, pellets: 1, spreadDeg: 0.3 },
 } as const;
 
 export const PROJECTILES = {
   enemySpeed: 24,
   playerSpeed: 70,
+  revolverSpeed: 96,
+  railgunSpeed: 155,
+  shurikenSpeed: 54,
   playerRocketSpeed: 34,
   enemyRocketSpeed: 17,
   rocketClashRadius: 0.34,

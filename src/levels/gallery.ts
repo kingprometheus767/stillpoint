@@ -85,11 +85,11 @@ export const LEVEL_GALLERY: LevelDef = {
   ],
   items: [
     { type: 'shotgun', pos: [0.0, 1.2, 12.8] },
-    { type: 'ak47', pos: [-5.6, 0.25, 11.2] },
-    { type: 'bottle', pos: [-7.4, 1.38, 5.2] },
+    { type: 'dual', pos: [-5.6, 0.25, 11.2] },
+    { type: 'shuriken', pos: [-7.4, 1.38, 5.2] },
     { type: 'monitor', pos: [5.0, 1.42, -7.8] },
-    { type: 'pistol', pos: [-11.2, 1.32, -6.2] },
-    { type: 'bottle', pos: [17.4, 4.68, -3.0] },
+    { type: 'revolver', pos: [-11.2, 1.32, -6.2] },
+    { type: 'railgun', pos: [17.4, 4.68, -3.0] },
   ],
   enemies: [
     { pos: [-7.0, 0, 1.0], weapon: 'pistol', roleHint: 'flanker' },

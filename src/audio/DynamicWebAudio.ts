@@ -122,8 +122,69 @@ export class DynamicWebAudio {
     const now = ctx.currentTime;
     const isRpg = weapon === 'rpg';
     const isAk = weapon === 'ak47';
-    const dur = isRpg ? 0.52 : weapon === 'shotgun' ? 0.36 : isAk ? 0.24 : weapon === 'smg' ? 0.14 : 0.22;
-    const vol = fromPlayer ? (isRpg ? 0.62 : 0.55) : isRpg ? 0.38 : 0.28;
+    const isRail = weapon === 'railgun';
+    const isRev = weapon === 'revolver';
+    const isDual = weapon === 'dual';
+    const isShur = weapon === 'shuriken';
+
+    if (isShur) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(3200, now);
+      hp.frequency.exponentialRampToValueAtTime(1400, now + 0.12);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.18, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      src.connect(hp).connect(g).connect(this.worldFilter);
+      src.start(now);
+      src.stop(now + 0.14);
+      return;
+    }
+
+    if (isRail) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(1900, now);
+      osc.frequency.exponentialRampToValueAtTime(52, now + 0.34);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(fromPlayer ? 0.46 : 0.28, now);
+      og.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      osc.connect(og).connect(this.worldFilter);
+      osc.start(now);
+      osc.stop(now + 0.38);
+
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2400, now);
+      bp.frequency.exponentialRampToValueAtTime(340, now + 0.38);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(fromPlayer ? 0.56 : 0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+      src.connect(bp).connect(g).connect(this.worldFilter);
+      src.start(now);
+      src.stop(now + 0.42);
+      this.activeSources.push({ node: src, endTime: now + 0.43 });
+      return;
+    }
+
+    const dur = isRpg
+      ? 0.52
+      : weapon === 'shotgun'
+        ? 0.36
+        : isRev
+          ? 0.34
+          : isAk
+            ? 0.24
+            : isDual
+              ? 0.13
+              : weapon === 'smg'
+                ? 0.14
+                : 0.22;
+    const vol = fromPlayer ? (isRpg ? 0.62 : isRev ? 0.58 : isDual ? 0.36 : 0.55) : isRpg ? 0.38 : 0.28;
 
     // Noise burst
     const src = ctx.createBufferSource();
@@ -131,11 +192,23 @@ export class DynamicWebAudio {
     const filt = ctx.createBiquadFilter();
     filt.type = 'bandpass';
     filt.frequency.setValueAtTime(
-      isRpg ? 520 : weapon === 'shotgun' ? 750 : isAk ? 980 : weapon === 'smg' ? 1600 : 1200,
+      isRpg
+        ? 520
+        : isRev
+          ? 680
+          : weapon === 'shotgun'
+            ? 750
+            : isAk
+              ? 980
+              : isDual
+                ? 1850
+                : weapon === 'smg'
+                  ? 1600
+                  : 1200,
       now
     );
     filt.frequency.exponentialRampToValueAtTime(isRpg ? 160 : 220, now + dur);
-    filt.Q.value = isRpg ? 0.65 : 0.9;
+    filt.Q.value = isRpg ? 0.65 : isRev ? 1.15 : 0.9;
     const g = ctx.createGain();
     g.gain.setValueAtTime(vol, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
@@ -147,7 +220,7 @@ export class DynamicWebAudio {
     // Low sine thump
     const osc = ctx.createOscillator();
     osc.type = 'sine';
-    const baseF = isRpg ? 82 : weapon === 'shotgun' ? 110 : isAk ? 125 : 155;
+    const baseF = isRpg ? 82 : isRev ? 96 : weapon === 'shotgun' ? 110 : isAk ? 125 : isDual ? 190 : 155;
     osc.frequency.setValueAtTime(baseF, now);
     osc.frequency.exponentialRampToValueAtTime(isRpg ? 28 : 38, now + dur * 0.65);
     const og = ctx.createGain();
@@ -156,6 +229,20 @@ export class DynamicWebAudio {
     osc.connect(og).connect(this.worldFilter);
     osc.start(now);
     osc.stop(now + dur);
+
+    // Metallic cylinder ring on magnum revolver
+    if (isRev) {
+      const ring = ctx.createOscillator();
+      ring.type = 'triangle';
+      ring.frequency.setValueAtTime(2200, now + 0.02);
+      ring.frequency.exponentialRampToValueAtTime(1400, now + 0.16);
+      const rg = ctx.createGain();
+      rg.gain.setValueAtTime(0.075, now + 0.02);
+      rg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      ring.connect(rg).connect(this.worldFilter);
+      ring.start(now + 0.02);
+      ring.stop(now + 0.19);
+    }
   }
 
   playExplosion(): void {

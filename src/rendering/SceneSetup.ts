@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { COLORS, type Quality } from '../config.ts';
 import type { LevelDef } from '../levels/types.ts';
+import { createSkyDome, type SkyDomeHandle } from './CustomShaders.ts';
 
 export class SceneSetup {
   readonly renderer: THREE.WebGLRenderer;
@@ -12,6 +13,7 @@ export class SceneSetup {
   readonly rimLight: THREE.DirectionalLight;
   readonly hemiLight: THREE.HemisphereLight;
   readonly muzzleLight: THREE.PointLight;
+  readonly skyDome: SkyDomeHandle;
 
   constructor(container: HTMLElement, fov: number) {
     this.renderer = new THREE.WebGLRenderer({
@@ -34,6 +36,8 @@ export class SceneSetup {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(COLORS.fogBg);
+    this.skyDome = createSkyDome();
+    this.scene.add(this.skyDome.mesh);
 
     this.camera = new THREE.PerspectiveCamera(fov, aspect, 0.05, 220);
 
@@ -98,6 +102,7 @@ export class SceneSetup {
     const rimDir = new THREE.Vector3(-dir.x, Math.max(0.35, dir.y * 0.65), -dir.z).normalize();
     this.rimLight.target.position.set(cx, 0, cz);
     this.rimLight.position.copy(this.rimLight.target.position).addScaledVector(rimDir, 45);
+    this.skyDome.setSunDir(dir.x, dir.y, dir.z);
   }
 
   setQuality(q: Quality): void {
@@ -129,6 +134,7 @@ export class SceneSetup {
   }
 
   dispose(): void {
+    this.skyDome.dispose();
     this.renderer.dispose();
   }
 }

@@ -1,4 +1,4 @@
-import type { ItemType, WeaponType } from '../levels/types.ts';
+import type { ItemType, ProjStyle, WeaponType } from '../levels/types.ts';
 import type { ShatterKind } from './EventBus.ts';
 
 export const POSE_PARAM_COUNT = 10;
@@ -34,6 +34,7 @@ export interface ReplayBulletSnap {
   z: number;
   fromPlayer: boolean;
   isRocket?: boolean;
+  style?: ProjStyle;
 }
 
 export interface ReplayFrame {

@@ -1,4 +1,15 @@
-export type WeaponType = 'pistol' | 'shotgun' | 'smg' | 'ak47' | 'rpg' | 'katana';
+export type WeaponType =
+  | 'pistol'
+  | 'revolver'
+  | 'shotgun'
+  | 'smg'
+  | 'dual'
+  | 'ak47'
+  | 'railgun'
+  | 'rpg'
+  | 'katana'
+  | 'shuriken';
+export type ProjStyle = 'bullet' | 'rocket' | 'rail' | 'revolver' | 'shuriken';
 export type ItemType = WeaponType | 'bottle' | 'monitor';
 export type Role = 'suppressor' | 'flanker' | 'pressurer';
 export type V3 = [number, number, number];

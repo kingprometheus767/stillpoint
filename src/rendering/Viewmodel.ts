@@ -47,9 +47,28 @@ export class Viewmodel {
     this.fovSmooth = baseFov;
     vmScene.add(this.holder);
 
-    const types: ItemType[] = ['pistol', 'shotgun', 'smg', 'ak47', 'rpg', 'katana', 'bottle', 'monitor'];
+    const types: ItemType[] = [
+      'pistol',
+      'revolver',
+      'shotgun',
+      'smg',
+      'dual',
+      'ak47',
+      'railgun',
+      'rpg',
+      'katana',
+      'shuriken',
+      'bottle',
+      'monitor',
+    ];
     for (const t of types) {
       const m = buildItemModel(t, mats);
+      if (t === 'dual') {
+        // Akimbo twin companion pistol in left hand
+        const left = buildItemModel('dual', mats);
+        left.position.set(-0.5, 0, 0);
+        m.add(left);
+      }
       m.visible = false;
       this.holder.add(m);
       this.models.set(t, m);
@@ -127,18 +146,26 @@ export class Viewmodel {
     const amt =
       weapon === 'rpg'
         ? 2.0
-        : weapon === 'shotgun'
-          ? 1.55
-          : weapon === 'ak47'
-            ? 0.82
-            : weapon === 'smg'
-              ? 0.62
-              : 0.95;
+        : weapon === 'railgun'
+          ? 2.15
+          : weapon === 'revolver'
+            ? 1.75
+            : weapon === 'shotgun'
+              ? 1.55
+              : weapon === 'ak47'
+                ? 0.82
+                : weapon === 'dual'
+                  ? 0.56
+                  : weapon === 'shuriken'
+                    ? 0.35
+                    : weapon === 'smg'
+                      ? 0.62
+                      : 0.95;
     this.recoilVZ += amt * 2.2;
     this.recoilVPitch += amt * 4.4;
     this.camPitchVel += amt * 0.42;
-    if (weapon === 'rpg') {
-      this.shakeIntensity = Math.min(0.08, this.shakeIntensity + 0.032);
+    if (weapon === 'rpg' || weapon === 'railgun') {
+      this.shakeIntensity = Math.min(0.08, this.shakeIntensity + (weapon === 'railgun' ? 0.042 : 0.032));
     }
   }
 
@@ -237,6 +264,24 @@ export class Viewmodel {
       bx = 0.24;
       by = -0.24;
       bz = -0.5;
+    } else if (this.currentType === 'revolver') {
+      bx = 0.23;
+      by = -0.21;
+      bz = -0.42;
+    } else if (this.currentType === 'dual') {
+      bx = 0.25;
+      by = -0.22;
+      bz = -0.42;
+    } else if (this.currentType === 'railgun') {
+      bx = 0.24;
+      by = -0.22;
+      bz = -0.46;
+    } else if (this.currentType === 'shuriken') {
+      bx = 0.27;
+      by = -0.21;
+      bz = -0.38;
+      rx = 0.15;
+      rz = -0.22;
     } else if (this.currentType === 'ak47') {
       bx = 0.23;
       by = -0.23;

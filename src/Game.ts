@@ -1,12 +1,23 @@
 import * as THREE from 'three';
+import {
+  POSE_AIM_PITCH,
+  POSE_ARMED_BLEND,
+  POSE_CROUCH,
+  POSE_SPEED,
+  POSE_STRIDE,
+} from './ai/EnemyAgent.ts';
 import { POSE_PARAM_COUNT } from './engine/ReplayRecorder.ts';
+import { segmentCapsuleHit } from './engine/Physics.ts';
 import { DynamicWebAudio } from './audio/DynamicWebAudio.ts';
 import { COLORS, DEFAULT_SETTINGS, PLAYER, THROW, type GameSettings } from './config.ts';
 import { FixedStepLoop } from './engine/FixedStepLoop.ts';
 import { InputManager } from './engine/InputManager.ts';
 import { TimeDilationManager } from './engine/TimeDilationManager.ts';
 import { GameWorld } from './gameplay/GameWorld.ts';
+import { isWeaponType } from './gameplay/Items.ts';
 import { LEVELS, getLevel } from './levels/index.ts';
+import type { WeaponType } from './levels/types.ts';
+import { MultiplayerClient } from './net/MultiplayerClient.ts';
 import { BulletTrails } from './rendering/BulletTrails.ts';
 import { DebugOverlay } from './rendering/DebugOverlay.ts';
 import { EffectsSystem } from './rendering/Effects.ts';
@@ -20,7 +31,8 @@ import { ShatterSystem } from './rendering/ShatterSystem.ts';
 import { Viewmodel } from './rendering/Viewmodel.ts';
 import { buildItemModel } from './rendering/WeaponModels.ts';
 import { Hud } from './ui/Hud.ts';
-import { MenuUI } from './ui/Menu.ts';
+import { MenuUI, type MultiplayerJoinConfig } from './ui/Menu.ts';
+import type { MPProjStyle, MPWeapon, RemotePlayerState, ScoreRow } from '../worker/protocol.ts';
 
 type GameState = 'MENU' | 'PLAYING' | 'PAUSED' | 'DEAD' | 'REPLAY_DELAY' | 'REPLAY' | 'LEVEL_DONE';
 
@@ -29,8 +41,25 @@ const STORAGE_UNLOCKED = 'stillpoint_unlocked_v3';
 
 const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
+const _projVec = new THREE.Vector3();
 const _poseInterp = new Float32Array(POSE_PARAM_COUNT);
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+interface RemotePlayerEntry {
+  state: RemotePlayerState;
+  view: EnemyView;
+  label: HTMLDivElement;
+  smoothPos: THREE.Vector3;
+  smoothYaw: number;
+}
+
+function weaponToProjStyle(w: MPWeapon): MPProjStyle {
+  if (w === 'rpg') return 'rocket';
+  if (w === 'railgun') return 'rail';
+  if (w === 'revolver') return 'revolver';
+  if (w === 'shuriken') return 'shuriken';
+  return 'bullet';
+}
 
 export class Game {
   private readonly appEl: HTMLElement;
@@ -64,6 +93,18 @@ export class Game {
   private readonly entityGroup = new THREE.Group();
   private readonly enemyViews = new Map<number, EnemyView>();
   private readonly itemViews = new Map<number, THREE.Object3D>();
+  private readonly remotePlayers = new Map<string, RemotePlayerEntry>();
+  private readonly nameplatesRoot: HTMLDivElement;
+
+  private mpClient: MultiplayerClient | null = null;
+  private isMultiplayer = false;
+  private mpWeapon: WeaponType = 'ak47';
+  private mpCallsign = 'OPERATIVE';
+  private mpRoomParam: string | null = null;
+  private chronoPulseActive = false;
+  private mpSeedCounter = 90000;
+  private mpSpawnCursor = 0;
+  private suppressHazardEcho = false;
 
   private lastFrameMs = performance.now();
   private fpsSmooth = 60;
@@ -83,6 +124,9 @@ export class Game {
     this.hudEl = document.getElementById('hud')!;
     this.overlayEl = document.getElementById('overlay')!;
     this.menuEl = document.getElementById('menu')!;
+    this.nameplatesRoot = document.createElement('div');
+    this.nameplatesRoot.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:2;';
+    this.overlayEl.appendChild(this.nameplatesRoot);
 
     this.settings = this.loadSettings();
     this.unlockedMax = this.loadUnlocked();
@@ -97,6 +141,8 @@ export class Game {
     const godParam = params.get('god') === '1';
     const debugParam = params.get('debug') === '1';
     this.scenario = params.get('scenario');
+    const roomParam = params.get('room');
+    this.mpRoomParam = roomParam ? roomParam.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') : null;
 
     this.world.player.god = godParam;
 
@@ -166,12 +212,20 @@ export class Game {
       } else if (this.scenario === 'trails') {
         this.timeDilation.override = 1.0;
       }
-    } else {
-      this.state = 'MENU';
-      this.menuUI.showMainMenu(this.unlockedMax, (id) => {
-        this.audio.unlock();
-        this.startPlaying(id, true);
+    } else if (this.mpRoomParam) {
+      const savedName = (localStorage.getItem('stillpoint_callsign') || `OPERATIVE_${Math.floor(10 + Math.random() * 89)}`)
+        .toUpperCase()
+        .slice(0, 16);
+      this.audio.unlock();
+      void this.joinMultiplayer({
+        name: savedName,
+        roomCode: this.mpRoomParam,
+        levelId: this.currentLevelId,
+        weapon: 'ak47',
+        quickMatch: false,
       });
+    } else {
+      this.showMainMenuView();
     }
 
     this.lastFrameMs = performance.now();
@@ -196,8 +250,34 @@ export class Game {
       this.viewmodel.triggerGrab();
     };
 
+    this.world.remoteHitQuery = (ax, ay, az, bx, by, bz) => {
+      if (!this.isMultiplayer) return null;
+      let best: { remoteId: string; t: number } | null = null;
+      for (const [id, rp] of this.remotePlayers) {
+        if (!rp.state.alive) continue;
+        const p = rp.smoothPos;
+        const t = segmentCapsuleHit(ax, ay, az, bx, by, bz, p.x, p.y + 0.35, p.z, p.y + 1.68, 0.44);
+        if (t >= 0 && (!best || t < best.t)) {
+          best = { remoteId: id, t };
+        }
+      }
+      return best;
+    };
+    this.world.onRemotePlayerHit = (remoteId, ix, iy, iz) => {
+      if (!this.isMultiplayer || !this.mpClient) return;
+      const held = this.world.weapons.heldType;
+      const w: MPWeapon = held && isWeaponType(held) ? held : 'pistol';
+      this.mpClient.sendHit(remoteId, w, ix, iy, iz);
+    };
+
     this.world.events.on('bulletSpawned', (e) => {
-      this.bulletTrails.onBulletSpawned(e.id, e.x, e.y, e.z, e.fromPlayer, e.isRocket ?? false);
+      this.bulletTrails.onBulletSpawned(e.id, e.x, e.y, e.z, e.fromPlayer, e.isRocket ?? false, e.style);
+    });
+    this.world.events.on('railShock', (e) => {
+      this.effects.spawnRailRing(e.x, e.y, e.z, e.dx, e.dy, e.dz);
+    });
+    this.world.events.on('callout', (e) => {
+      this.hud.pushCallout(e.text, e.tone);
     });
     this.world.events.on('bulletRemoved', (e) => {
       this.bulletTrails.onBulletRemoved(e.id, e.x, e.y, e.z);
@@ -242,6 +322,10 @@ export class Game {
     });
     this.world.events.on('hazardDetonated', (e) => {
       this.levelBuilder.setHazardVisible(e.id, false);
+      if (this.isMultiplayer && !this.suppressHazardEcho) {
+        this.mpClient?.sendHazard(e.id);
+      }
+      this.hud.pushCallout('CORE DETONATION', 'red');
     });
     this.world.events.on('bulletRicochet', (e) => {
       this.bulletTrails.recordBulletStep(e.id, e.x, e.y, e.z);
@@ -276,6 +360,9 @@ export class Game {
         }
       }
       this.audio.playGunshot(e.weapon, e.fromPlayer);
+      if (e.fromPlayer && this.isMultiplayer && this.mpClient) {
+        this.mpClient.sendShoot(e.x, e.y, e.z, e.dx, e.dy, e.dz, e.weapon, weaponToProjStyle(e.weapon));
+      }
     });
     this.world.events.on('telegraph', (e) => {
       this.effects.spawnTelegraph(e.enemyId, e.mx, e.my, e.mz, e.tx, e.ty, e.tz, e.duration);
@@ -301,6 +388,7 @@ export class Game {
       this.effects.spawnSparks(e.x, e.y, e.z, 0, 1, 0, 18);
       this.post.pulseAberration(0.006);
       this.audio.playCatch();
+      this.hud.pushCallout('BULLET DEFLECTED', 'cyan');
     });
     this.world.events.on('nearMiss', () => {
       this.post.pulseAberration(0.0075);
@@ -316,6 +404,7 @@ export class Game {
     });
     this.world.events.on('catch', () => {
       this.audio.playCatch();
+      this.hud.pushCallout('MID-AIR CATCH', 'gold');
     });
     this.world.events.on('pickup', () => {
       this.audio.playCatch();
@@ -327,7 +416,11 @@ export class Game {
       this.audio.playDeath();
       this.input.exitPointerLock();
       this.hud.setVisible(false);
-      this.menuUI.showDeath(() => this.startPlaying(this.currentLevelId, !this.autostart));
+      if (this.isMultiplayer) {
+        this.menuUI.showDeath(() => this.respawnMultiplayer(), 'PRESS R OR CLICK TO RESPAWN');
+      } else {
+        this.menuUI.showDeath(() => this.startPlaying(this.currentLevelId, !this.autostart));
+      }
     });
     this.world.events.on('levelCleared', () => {
       this.state = 'REPLAY_DELAY';
@@ -349,12 +442,302 @@ export class Game {
     return view;
   }
 
+  private clearRemotePlayers(): void {
+    for (const rp of this.remotePlayers.values()) {
+      this.entityGroup.remove(rp.view.root);
+      rp.label.remove();
+    }
+    this.remotePlayers.clear();
+  }
+
+  private ensureRemotePlayer(p: RemotePlayerState): RemotePlayerEntry {
+    let entry = this.remotePlayers.get(p.id);
+    if (!entry) {
+      const view = new EnemyView(this.mats, true);
+      view.setWeapon(p.weapon);
+      const smoothPos = new THREE.Vector3(p.x, p.y, p.z);
+      view.snapTo(smoothPos, p.yaw, _poseInterp);
+      this.entityGroup.add(view.root);
+
+      const label = document.createElement('div');
+      label.className = 'mp-nameplate';
+      label.textContent = p.name;
+      this.nameplatesRoot.appendChild(label);
+
+      entry = { state: { ...p }, view, label, smoothPos, smoothYaw: p.yaw };
+      this.remotePlayers.set(p.id, entry);
+    } else {
+      entry.state = { ...p };
+    }
+    entry.view.root.visible = p.alive;
+    entry.label.style.display = p.alive ? 'block' : 'none';
+    return entry;
+  }
+
+  private removeRemotePlayer(id: string): void {
+    const entry = this.remotePlayers.get(id);
+    if (!entry) return;
+    this.entityGroup.remove(entry.view.root);
+    entry.label.remove();
+    this.remotePlayers.delete(id);
+  }
+
+  private showMainMenuView(): void {
+    this.state = 'MENU';
+    this.hud.setVisible(false);
+    this.hud.setMultiplayerStatus(false);
+    this.input.exitPointerLock();
+    this.menuUI.showMainMenu(
+      this.unlockedMax,
+      (id) => {
+        this.leaveMultiplayer();
+        this.audio.unlock();
+        this.startPlaying(id, true);
+      },
+      (cfg) => {
+        this.audio.unlock();
+        void this.joinMultiplayer(cfg);
+      }
+    );
+  }
+
+  private leaveMultiplayer(): void {
+    this.isMultiplayer = false;
+    this.world.multiplayerMode = false;
+    this.chronoPulseActive = false;
+    this.timeDilation.override = null;
+    if (this.mpClient) {
+      const old = this.mpClient;
+      this.mpClient = null;
+      old.disconnect();
+    }
+    this.clearRemotePlayers();
+    this.hud.setMultiplayerStatus(false);
+    this.hud.updateScoreboard([]);
+  }
+
+  private updateScoreboardUI(scores: ScoreRow[]): void {
+    const selfId = this.mpClient?.playerId ?? '';
+    this.hud.updateScoreboard(
+      scores.map((r) => ({
+        name: r.name,
+        kills: r.kills,
+        deaths: r.deaths,
+        isSelf: r.id === selfId,
+      }))
+    );
+  }
+
+  private async joinMultiplayer(cfg: MultiplayerJoinConfig): Promise<void> {
+    this.leaveMultiplayer();
+    this.isMultiplayer = true;
+    this.world.multiplayerMode = true;
+    this.mpWeapon = isWeaponType(cfg.weapon) ? cfg.weapon : 'ak47';
+    this.mpCallsign = cfg.name || 'OPERATIVE';
+    this.menuUI.clearMenu();
+    this.hud.setVisible(true);
+    this.hud.pushCallout('CONNECTING TO EDGE ROOM...', 'cyan');
+
+    const client = new MultiplayerClient({
+      onWelcome: (data) => {
+        if (this.mpClient !== client) return;
+        this.clearRemotePlayers();
+        this.loadLevel(data.levelId, true);
+        this.world.weapons.reset(this.world.items, this.mpWeapon);
+        this.viewmodel.setHeldItem(this.world.weapons.heldType);
+        this.state = 'PLAYING';
+        this.menuUI.clearMenu();
+        this.hud.setVisible(true);
+        this.hud.setMultiplayerStatus(true, data.roomCode);
+        this.hud.pushCallout(`JOINED ROOM ${data.roomCode}`, 'cyan');
+        this.hud.pushCallout('[SHIFT] CHRONO PULSE · [B] BOT', 'gold');
+        this.updateScoreboardUI(data.scores);
+        for (const p of data.players) {
+          if (p.id !== data.playerId) this.ensureRemotePlayer(p);
+        }
+        this.timeDilation.override = data.sharedTimeScale;
+        this.input.resetAll();
+        if (!this.autostart) this.input.requestPointerLock();
+      },
+      onSnapshot: (ts, chronoOwner, players) => {
+        if (this.mpClient !== client) return;
+        this.timeDilation.override = ts;
+        const ownerRow = chronoOwner ? client.scores.find((s) => s.id === chronoOwner) : null;
+        const ownerName =
+          chronoOwner === client.playerId
+            ? this.mpCallsign
+            : ownerRow?.name ?? (chronoOwner ? this.remotePlayers.get(chronoOwner)?.state.name : '') ?? '';
+        this.hud.setMultiplayerStatus(true, client.roomCode, chronoOwner ? `${ownerName || 'PULSE'} CHRONO` : '');
+        for (const p of players) {
+          if (p.id === client.playerId) continue;
+          this.ensureRemotePlayer(p);
+        }
+      },
+      onPlayerJoined: (player) => {
+        if (this.mpClient !== client || player.id === client.playerId) return;
+        this.ensureRemotePlayer(player);
+        this.hud.pushCallout(`${player.name} ENTERED`, 'cyan');
+      },
+      onPlayerLeft: (playerId) => {
+        if (this.mpClient !== client) return;
+        const rp = this.remotePlayers.get(playerId);
+        if (rp) this.hud.pushCallout(`${rp.state.name} LEFT`, 'cyan');
+        this.removeRemotePlayer(playerId);
+      },
+      onRemoteShoot: (msg) => {
+        if (this.mpClient !== client || msg.shooterId === client.playerId) return;
+        this.world.projectiles.spawn(
+          msg.ox,
+          msg.oy,
+          msg.oz,
+          msg.dx,
+          msg.dy,
+          msg.dz,
+          false,
+          -99,
+          this.world.events,
+          msg.projStyle === 'rocket',
+          msg.projStyle
+        );
+        const scale = msg.weapon === 'rpg' ? 2.1 : msg.weapon === 'shotgun' ? 1.45 : msg.weapon === 'ak47' ? 1.2 : 0.95;
+        this.effects.spawnMuzzleFlash(msg.ox, msg.oy, msg.oz, scale);
+        if (msg.projStyle === 'rail') {
+          this.effects.spawnRailRing(msg.ox, msg.oy, msg.oz, msg.dx, msg.dy, msg.dz);
+        }
+        this.audio.playGunshot(msg.weapon, false);
+      },
+      onPlayerKilled: (msg) => {
+        if (this.mpClient !== client) return;
+        this.updateScoreboardUI(msg.scores);
+        if (msg.victimId === client.playerId) {
+          this.world.player.alive = false;
+          this.state = 'DEAD';
+          this.post.setBaseVignette(0.68);
+          this.post.pulseFlash(COLORS.enemyMaroon, 0.35);
+          this.audio.playDeath();
+          this.input.exitPointerLock();
+          this.hud.setVisible(false);
+          this.menuUI.showDeath(
+            () => this.respawnMultiplayer(),
+            `SHATTERED BY ${msg.killerName} · PRESS R OR CLICK`
+          );
+        } else {
+          const rp = this.remotePlayers.get(msg.victimId);
+          if (rp) {
+            rp.state.alive = false;
+            rp.view.root.visible = false;
+            rp.label.style.display = 'none';
+            this.shatter.spawn(
+              ++this.mpSeedCounter,
+              rp.smoothPos.x,
+              rp.smoothPos.y + 1.0,
+              rp.smoothPos.z,
+              msg.ix,
+              msg.iy,
+              msg.iz,
+              'challenger'
+            );
+          }
+          this.audio.playShatter(true);
+          this.post.pulseAberration(0.004);
+          this.hud.pushCallout(
+            `${msg.killerName} SHATTERED ${msg.victimName}`,
+            msg.killerId === client.playerId ? 'gold' : 'cyan'
+          );
+        }
+      },
+      onPlayerRespawn: (playerId, weapon) => {
+        if (this.mpClient !== client) return;
+        if (playerId === client.playerId) {
+          this.applyLocalRespawn(weapon);
+        } else {
+          const rp = this.remotePlayers.get(playerId);
+          if (rp) {
+            rp.state.alive = true;
+            rp.state.weapon = weapon;
+            rp.view.setWeapon(weapon);
+            rp.view.root.visible = true;
+            rp.label.style.display = 'block';
+          }
+        }
+      },
+      onHazardDetonated: (hazardId, fromId) => {
+        if (this.mpClient !== client || fromId === client.playerId) return;
+        this.suppressHazardEcho = true;
+        this.world.detonateHazard(hazardId, false);
+        this.suppressHazardEcho = false;
+      },
+      onRoundWon: (winnerName, nextLevelId, scores) => {
+        if (this.mpClient !== client) return;
+        this.updateScoreboardUI(scores);
+        this.hud.pushCallout(`${winnerName} WINS ROUND · ROTATING`, 'gold');
+        this.loadLevel(nextLevelId, true);
+        this.world.weapons.reset(this.world.items, this.mpWeapon);
+        this.viewmodel.setHeldItem(this.world.weapons.heldType);
+        this.state = 'PLAYING';
+        this.menuUI.clearMenu();
+        this.hud.setVisible(true);
+      },
+      onDisconnect: () => {
+        if (this.mpClient !== client) return;
+        this.hud.pushCallout('DISCONNECTED FROM ROOM', 'red');
+        this.leaveMultiplayer();
+        this.showMainMenuView();
+      },
+    });
+
+    this.mpClient = client;
+    try {
+      await client.connect({
+        name: this.mpCallsign,
+        roomCode: cfg.roomCode,
+        levelId: cfg.levelId,
+        weapon: this.mpWeapon,
+        quickMatch: cfg.quickMatch,
+      });
+    } catch {
+      this.hud.pushCallout('CONNECTION FAILED', 'red');
+      this.leaveMultiplayer();
+      this.showMainMenuView();
+    }
+  }
+
+  private applyLocalRespawn(weapon: MPWeapon): void {
+    const def = this.world.currentLevel;
+    const pool: { pos: [number, number, number]; yaw: number }[] = [
+      def.playerSpawn,
+      ...def.enemies.map((e) => ({ pos: e.pos, yaw: def.playerSpawn.yaw })),
+    ];
+    const pick = pool[this.mpSpawnCursor++ % pool.length];
+    this.world.player.reset(pick.pos[0], pick.pos[1], pick.pos[2], pick.yaw);
+    this.world.weapons.reset(this.world.items, weapon);
+    this.viewmodel.setHeldItem(this.world.weapons.heldType);
+    this.menuUI.clearDeath();
+    this.post.setBaseVignette(0.24);
+    this.state = 'PLAYING';
+    this.hud.setVisible(true);
+    this.input.resetAll();
+    if (!this.autostart) this.input.requestPointerLock();
+  }
+
+  private respawnMultiplayer(): void {
+    if (!this.isMultiplayer) return;
+    if (this.mpClient?.connected) {
+      this.mpClient.sendRespawn(this.mpWeapon);
+    }
+    this.applyLocalRespawn(this.mpWeapon);
+  }
+
   private clearEntityViews(): void {
     while (this.entityGroup.children.length > 0) {
       this.entityGroup.remove(this.entityGroup.children[0]);
     }
     this.enemyViews.clear();
     this.itemViews.clear();
+    // Re-attach existing remote player meshes when rotating levels in multiplayer
+    for (const rp of this.remotePlayers.values()) {
+      this.entityGroup.add(rp.view.root);
+    }
   }
 
   private loadLevel(levelId: number, showIntro: boolean): void {
@@ -446,16 +829,21 @@ export class Game {
         this.hud.setVisible(true);
         if (!this.autostart) this.input.requestPointerLock();
       },
-      () => this.startPlaying(this.currentLevelId, !this.autostart),
       () => {
-        this.state = 'MENU';
-        this.hud.setVisible(false);
-        this.input.exitPointerLock();
-        this.menuUI.showMainMenu(this.unlockedMax, (id) => {
-          this.audio.unlock();
-          this.startPlaying(id, true);
-        });
-      }
+        if (this.isMultiplayer) {
+          this.state = 'PLAYING';
+          this.menuUI.clearMenu();
+          this.hud.setVisible(true);
+          this.respawnMultiplayer();
+        } else {
+          this.startPlaying(this.currentLevelId, !this.autostart);
+        }
+      },
+      () => {
+        this.leaveMultiplayer();
+        this.showMainMenuView();
+      },
+      this.isMultiplayer ? this.mpClient?.roomCode : undefined
     );
   }
 
@@ -603,6 +991,7 @@ export class Game {
 
     const rawDt = Math.min(0.1, Math.max(0.0001, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
+    this.mats.updateTime(nowMs * 0.001);
     const ms = rawDt * 1000;
     this.frameMsSmooth += (ms - this.frameMsSmooth) * 0.1;
     this.fpsSmooth = 1000 / Math.max(1, this.frameMsSmooth);
@@ -616,7 +1005,11 @@ export class Game {
       (this.state === 'DEAD' && (this.input.wasMousePressed(0) || this.input.wasMousePressed(2)))
     ) {
       this.audio.unlock();
-      this.startPlaying(this.currentLevelId, !this.autostart);
+      if (this.isMultiplayer) {
+        this.respawnMultiplayer();
+      } else {
+        this.startPlaying(this.currentLevelId, !this.autostart);
+      }
     }
     if (this.input.wasPressed('Escape') && this.state === 'PAUSED') {
       this.state = 'PLAYING';
@@ -652,7 +1045,10 @@ export class Game {
             this.world.events,
             this.world.actionCallbacks()
           );
-        } else if (this.input.isMouseDown(0) && this.world.weapons.heldType === 'ak47') {
+        } else if (
+          this.input.isMouseDown(0) &&
+          (this.world.weapons.heldType === 'ak47' || this.world.weapons.heldType === 'dual')
+        ) {
           this.world.weapons.primaryHold(
             this.world.player.eye,
             this.world.player.forward,
@@ -662,13 +1058,14 @@ export class Game {
             this.world.actionCallbacks()
           );
         }
-        // RMB: Pick up / Catch when unarmed, or Throw when holding item
+        // RMB: Pick up / Catch when unarmed, or Throw when holding item (shuriken throws 3-blade fan)
         if (rmb) {
           this.audio.unlock();
           this.world.weapons.grabOrThrow(
             this.world.player.eye,
             this.world.player.forward,
             this.world.items,
+            this.world.projectiles,
             this.world.events,
             this.world.actionCallbacks()
           );
@@ -744,6 +1141,37 @@ export class Game {
       this.syncCamera(this.loop.realAlpha, pitchKick, rawDt);
       this.syncWorldVisuals(this.loop.worldAlpha, rawDt, false);
 
+      if (this.isMultiplayer && this.mpClient) {
+        if (this.input.wasPressed('KeyB')) {
+          this.world.spawnSparringBot();
+          this.hud.pushCallout('SPARRING BOT DEPLOYED', 'cyan');
+        }
+        const shiftHeld = this.input.isDown('ShiftLeft') || this.input.isDown('ShiftRight');
+        if (shiftHeld !== this.chronoPulseActive) {
+          this.chronoPulseActive = shiftHeld;
+          this.mpClient.sendChronoPulse(shiftHeld);
+        }
+        const p = this.world.player;
+        const held = this.world.weapons.heldType;
+        const mpW: MPWeapon | null = held && isWeaponType(held) ? held : null;
+        this.mpClient.sendState(
+          nowMs,
+          p.pos.x,
+          p.pos.y,
+          p.pos.z,
+          p.yaw,
+          p.pitch,
+          p.vel.x,
+          p.vel.y,
+          p.vel.z,
+          mpW,
+          p.headBobPhase,
+          0,
+          speedFrac
+        );
+        this.updateRemotePlayersVisuals(rawDt);
+      }
+
       // Contextual RMB pickup/catch/throw hint + crosshair target highlight
       let hint = '';
       let targetActive = false;
@@ -792,11 +1220,12 @@ export class Game {
       this.hud.update(
         rawDt,
         `${String(def.id).padStart(2, '0')} · ${def.name}`,
-        this.world.remainingTotalEnemies(),
+        this.isMultiplayer ? this.remotePlayers.size + 1 : this.world.remainingTotalEnemies(),
         this.world.weapons.heldType,
         this.world.weapons.heldAmmo,
         ts,
-        hint
+        hint,
+        this.isMultiplayer
       );
       this.debugOverlay.update(this.world, this.sceneSetup.camera, ts, this.fpsSmooth, this.frameMsSmooth);
     } else if (this.state === 'MENU') {
@@ -846,10 +1275,53 @@ export class Game {
       }
     }
 
+    this.sceneSetup.skyDome.mesh.position.copy(this.sceneSetup.camera.position);
     this.post.update(rawDt);
     this.post.render();
     this.input.clearEdges();
   };
+
+  private updateRemotePlayersVisuals(rawDt: number): void {
+    const k = 1 - Math.exp(-Math.min(0.1, rawDt) * 16);
+    const w = this.appEl.clientWidth || window.innerWidth;
+    const h = this.appEl.clientHeight || window.innerHeight;
+    for (const rp of this.remotePlayers.values()) {
+      const s = rp.state;
+      rp.view.root.visible = s.alive;
+      if (!s.alive) {
+        rp.label.style.display = 'none';
+        continue;
+      }
+      rp.smoothPos.x += (s.x - rp.smoothPos.x) * k;
+      rp.smoothPos.y += (s.y - rp.smoothPos.y) * k;
+      rp.smoothPos.z += (s.z - rp.smoothPos.z) * k;
+      let dyaw = s.yaw - rp.smoothYaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      rp.smoothYaw += dyaw * k;
+
+      _poseInterp.fill(0);
+      _poseInterp[POSE_SPEED] = Math.min(1, Math.hypot(s.vx, s.vz) / PLAYER.walkSpeed);
+      _poseInterp[POSE_STRIDE] = s.stride;
+      _poseInterp[POSE_AIM_PITCH] = s.pitch;
+      _poseInterp[POSE_ARMED_BLEND] = s.weapon ? 1 : 0;
+      _poseInterp[POSE_CROUCH] = s.crouch;
+
+      rp.view.setWeapon(s.weapon);
+      rp.view.updateSmoothed(rp.smoothPos, rp.smoothYaw, _poseInterp, rawDt);
+
+      _projVec.set(rp.smoothPos.x, rp.smoothPos.y + 2.08, rp.smoothPos.z);
+      _projVec.project(this.sceneSetup.camera);
+      if (_projVec.z >= -1 && _projVec.z <= 1) {
+        const sx = (_projVec.x * 0.5 + 0.5) * w;
+        const sy = (-_projVec.y * 0.5 + 0.5) * h;
+        rp.label.style.display = 'block';
+        rp.label.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%)`;
+      } else {
+        rp.label.style.display = 'none';
+      }
+    }
+  }
 
   private handleResize = (): void => {
     const w = this.appEl.clientWidth || window.innerWidth;
@@ -945,6 +1417,8 @@ export class Game {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
+    this.leaveMultiplayer();
+    this.nameplatesRoot.remove();
     this.input.dispose();
     this.debugOverlay.dispose();
     this.bulletTrails.dispose();

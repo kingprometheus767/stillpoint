@@ -306,11 +306,11 @@ const GEO_SHIN = buildLoftedCrystal(
 const GEO_FOOT = buildFootCrystal();
 const GEO_CORE = new THREE.OctahedronGeometry(1, 0);
 
-function makeCrystalPart(geo: THREE.BufferGeometry, mats: MaterialLibrary): THREE.Mesh {
-  const m = new THREE.Mesh(geo, mats.enemyShell);
+function makeCrystalPart(geo: THREE.BufferGeometry, mats: MaterialLibrary, isChallenger = false): THREE.Mesh {
+  const m = new THREE.Mesh(geo, isChallenger ? mats.challengerShell : mats.enemyShell);
   m.castShadow = true;
   m.receiveShadow = false;
-  const outline = new THREE.Mesh(geo, mats.enemyOutline);
+  const outline = new THREE.Mesh(geo, isChallenger ? mats.challengerOutline : mats.enemyOutline);
   outline.castShadow = false;
   outline.receiveShadow = false;
   m.add(outline);
@@ -345,19 +345,19 @@ export class EnemyView {
   private readonly smoothPose = new Float32Array(POSE_PARAM_COUNT);
   private hasSnapped = false;
 
-  constructor(mats: MaterialLibrary) {
+  constructor(mats: MaterialLibrary, isChallenger = false) {
     this.root.add(this.body);
 
     // Sculpted pelvis girdle (world y ~ 0.84..1.02)
-    this.body.add(makeCrystalPart(GEO_PELVIS, mats));
+    this.body.add(makeCrystalPart(GEO_PELVIS, mats, isChallenger));
 
     // Torso pivot at lower waist (y = 0.98)
     this.torso.position.set(0, 0.98, 0);
     this.body.add(this.torso);
-    this.torso.add(makeCrystalPart(GEO_TORSO, mats));
+    this.torso.add(makeCrystalPart(GEO_TORSO, mats, isChallenger));
 
-    // Visible glowing ruby sternum crystal inset into chest cleft
-    this.core = new THREE.Mesh(GEO_CORE, mats.enemyCore);
+    // Visible glowing ruby / cyan sternum crystal inset into chest cleft
+    this.core = new THREE.Mesh(GEO_CORE, isChallenger ? mats.challengerCore : mats.enemyCore);
     this.core.scale.set(0.052, 0.088, 0.042);
     this.core.position.set(0, 0.31, -0.146);
     this.torso.add(this.core);
@@ -365,7 +365,7 @@ export class EnemyView {
     // Head + integrated neck pivot (world y ~ 1.46..1.79)
     this.head.position.set(0, 0.5, -0.008);
     this.torso.add(this.head);
-    this.head.add(makeCrystalPart(GEO_HEAD, mats));
+    this.head.add(makeCrystalPart(GEO_HEAD, mats, isChallenger));
 
     // Use YXZ order on arms & forearms so +X raises forward (-Z) and Y yaws inward toward grip
     this.armL.rotation.order = 'YXZ';
@@ -376,28 +376,28 @@ export class EnemyView {
     // Left arm hierarchy (shoulder -> elbow -> hand)
     this.armL.position.set(-0.235, 0.425, 0.005);
     this.torso.add(this.armL);
-    this.armL.add(makeCrystalPart(GEO_UPPER_ARM, mats));
+    this.armL.add(makeCrystalPart(GEO_UPPER_ARM, mats, isChallenger));
 
     this.foreL.position.set(0, -0.285, 0);
     this.armL.add(this.foreL);
-    this.foreL.add(makeCrystalPart(GEO_FOREARM, mats));
+    this.foreL.add(makeCrystalPart(GEO_FOREARM, mats, isChallenger));
 
     this.handL.position.set(0, -0.25, 0);
     this.foreL.add(this.handL);
-    this.handL.add(makeCrystalPart(GEO_HAND, mats));
+    this.handL.add(makeCrystalPart(GEO_HAND, mats, isChallenger));
 
     // Right arm hierarchy (shoulder -> elbow -> hand -> weapon)
     this.armR.position.set(0.235, 0.425, 0.005);
     this.torso.add(this.armR);
-    this.armR.add(makeCrystalPart(GEO_UPPER_ARM, mats));
+    this.armR.add(makeCrystalPart(GEO_UPPER_ARM, mats, isChallenger));
 
     this.foreR.position.set(0, -0.285, 0);
     this.armR.add(this.foreR);
-    this.foreR.add(makeCrystalPart(GEO_FOREARM, mats));
+    this.foreR.add(makeCrystalPart(GEO_FOREARM, mats, isChallenger));
 
     this.handR.position.set(0, -0.25, 0);
     this.foreR.add(this.handR);
-    this.handR.add(makeCrystalPart(GEO_HAND, mats));
+    this.handR.add(makeCrystalPart(GEO_HAND, mats, isChallenger));
 
     // Weapon mounted directly inside the right palm: -PI/2 aligns barrel along -Z and upright +Y when arm+forearm ≈ +PI/2
     const handAnchor = new THREE.Group();
@@ -405,7 +405,18 @@ export class EnemyView {
     handAnchor.rotation.x = -Math.PI * 0.5;
     this.handR.add(handAnchor);
 
-    const wTypes: WeaponType[] = ['pistol', 'shotgun', 'smg', 'ak47', 'rpg', 'katana'];
+    const wTypes: WeaponType[] = [
+      'pistol',
+      'revolver',
+      'shotgun',
+      'smg',
+      'dual',
+      'ak47',
+      'railgun',
+      'rpg',
+      'katana',
+      'shuriken',
+    ];
     for (const wt of wTypes) {
       const wm = buildItemModel(wt, mats);
       wm.visible = false;
@@ -417,28 +428,28 @@ export class EnemyView {
     // Left leg hierarchy (hip -> knee -> ankle/boot landing at world y = 0.00)
     this.legL.position.set(-0.105, 0.9, 0);
     this.body.add(this.legL);
-    this.legL.add(makeCrystalPart(GEO_THIGH, mats));
+    this.legL.add(makeCrystalPart(GEO_THIGH, mats, isChallenger));
 
     this.shinL.position.set(0, -0.45, 0);
     this.legL.add(this.shinL);
-    this.shinL.add(makeCrystalPart(GEO_SHIN, mats));
+    this.shinL.add(makeCrystalPart(GEO_SHIN, mats, isChallenger));
 
     this.footL.position.set(0, -0.39, 0);
     this.shinL.add(this.footL);
-    this.footL.add(makeCrystalPart(GEO_FOOT, mats));
+    this.footL.add(makeCrystalPart(GEO_FOOT, mats, isChallenger));
 
     // Right leg hierarchy (hip -> knee -> ankle/boot landing at world y = 0.00)
     this.legR.position.set(0.105, 0.9, 0);
     this.body.add(this.legR);
-    this.legR.add(makeCrystalPart(GEO_THIGH, mats));
+    this.legR.add(makeCrystalPart(GEO_THIGH, mats, isChallenger));
 
     this.shinR.position.set(0, -0.45, 0);
     this.legR.add(this.shinR);
-    this.shinR.add(makeCrystalPart(GEO_SHIN, mats));
+    this.shinR.add(makeCrystalPart(GEO_SHIN, mats, isChallenger));
 
     this.footR.position.set(0, -0.39, 0);
     this.shinR.add(this.footR);
-    this.footR.add(makeCrystalPart(GEO_FOOT, mats));
+    this.footR.add(makeCrystalPart(GEO_FOOT, mats, isChallenger));
   }
 
   setWeapon(w: WeaponType | null): void {

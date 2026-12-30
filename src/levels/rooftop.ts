@@ -73,10 +73,10 @@ export const LEVEL_ROOFTOP: LevelDef = {
   ],
   items: [
     { type: 'rpg', pos: [0.0, 1.45, 0.0] },
-    { type: 'shotgun', pos: [-10.6, 1.28, 0.0] },
+    { type: 'railgun', pos: [-10.6, 1.28, 0.0] },
     { type: 'katana', pos: [10.6, 1.28, 0.0] },
-    { type: 'bottle', pos: [-1.5, 1.24, 14.3] },
-    { type: 'monitor', pos: [1.6, 1.3, 14.3] },
+    { type: 'revolver', pos: [-1.5, 1.24, 14.3] },
+    { type: 'dual', pos: [1.6, 1.3, 14.3] },
   ],
   enemies: [
     { pos: [0.0, 1.2, -2.0], weapon: 'ak47', roleHint: 'suppressor' },

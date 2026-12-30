@@ -34,6 +34,7 @@ export class WeaponSystem {
   cooldown = 0; // world seconds
   burstRemaining = 0;
   burstTimer = 0;
+  dualSide: -1 | 1 = 1;
   private rng: Rng;
 
   constructor(rng: Rng) {
@@ -44,6 +45,7 @@ export class WeaponSystem {
     this.cooldown = 0;
     this.burstRemaining = 0;
     this.burstTimer = 0;
+    this.dualSide = 1;
     if (startingWeapon) {
       const it = items.spawn(startingWeapon, 0, -10, 0, 'held_player');
       it.ownerId = 0;
@@ -110,10 +112,29 @@ export class WeaponSystem {
     eye: Vector3,
     forward: Vector3,
     items: ItemManager,
+    projectiles: ProjectileManager,
     events: EventBus,
     cb: WeaponActionCallbacks
   ): boolean {
     if (this.heldItem) {
+      if (this.heldItem.type === 'shuriken' && this.heldItem.ammo > 0) {
+        if (this.cooldown > 0) return false;
+        const count = Math.min(3, this.heldItem.ammo);
+        const angles = count === 3 ? [-7, 0, 7] : count === 2 ? [-4, 4] : [0];
+        cb.triggerSpike(0.55);
+        cb.onPlayerFire('shuriken');
+        for (let i = 0; i < angles.length; i++) {
+          this.fireGunPellet(eye, forward, 'shuriken', projectiles, events, false, i === 0, angles[i]);
+        }
+        this.heldItem.ammo -= count;
+        this.cooldown = WEAPONS.shuriken.cooldown * 1.35;
+        if (this.heldItem.ammo <= 0) {
+          this.heldItem.state = 'broken';
+          this.heldItem = null;
+        }
+        cb.onPlayerShotRay?.(eye.x, eye.y, eye.z, forward.x, forward.y, forward.z);
+        return true;
+      }
       return this.throwHeld(eye, forward, items, events, cb);
     }
 
@@ -132,7 +153,7 @@ export class WeaponSystem {
     return false;
   }
 
-  /** Hold-to-fire support for automatic weapons (AK-47) */
+  /** Hold-to-fire support for automatic weapons (AK-47, Akimbo Auto-9) */
   primaryHold(
     eye: Vector3,
     forward: Vector3,
@@ -141,7 +162,7 @@ export class WeaponSystem {
     events: EventBus,
     cb: WeaponActionCallbacks
   ): boolean {
-    if (!this.heldItem || this.heldItem.type !== 'ak47') return false;
+    if (!this.heldItem || (this.heldItem.type !== 'ak47' && this.heldItem.type !== 'dual')) return false;
     if (this.cooldown > 0 || this.heldItem.ammo <= 0) return false;
     return this.primaryAction(eye, forward, items, projectiles, events, cb);
   }
@@ -231,6 +252,30 @@ export class WeaponSystem {
       return true;
     }
 
+    if (type === 'railgun') {
+      cb.triggerSpike(TIME.spikeThrow);
+      cb.onPlayerFire('railgun');
+      this.fireGunPellet(eye, forward, 'railgun', projectiles, events, false);
+      this.heldItem.ammo--;
+      this.cooldown = WEAPONS.railgun.cooldown;
+      cb.onPlayerShotRay?.(eye.x, eye.y, eye.z, forward.x, forward.y, forward.z);
+      return true;
+    }
+
+    if (type === 'shuriken') {
+      cb.triggerSpike(0.42);
+      cb.onPlayerFire('shuriken');
+      this.fireGunPellet(eye, forward, 'shuriken', projectiles, events, false);
+      this.heldItem.ammo--;
+      this.cooldown = WEAPONS.shuriken.cooldown;
+      if (this.heldItem.ammo <= 0) {
+        this.heldItem.state = 'broken';
+        this.heldItem = null;
+      }
+      cb.onPlayerShotRay?.(eye.x, eye.y, eye.z, forward.x, forward.y, forward.z);
+      return true;
+    }
+
     cb.triggerSpike(TIME.spikeFire);
     cb.onPlayerFire(type);
 
@@ -238,6 +283,10 @@ export class WeaponSystem {
       this.fireGunPellet(eye, forward, 'pistol', projectiles, events, false);
       this.heldItem.ammo--;
       this.cooldown = WEAPONS.pistol.cooldown;
+    } else if (type === 'revolver') {
+      this.fireGunPellet(eye, forward, 'revolver', projectiles, events, false);
+      this.heldItem.ammo--;
+      this.cooldown = WEAPONS.revolver.cooldown;
     } else if (type === 'shotgun') {
       for (let p = 0; p < WEAPONS.shotgun.pellets; p++) {
         this.fireGunPellet(eye, forward, 'shotgun', projectiles, events, false, p === 0);
@@ -250,6 +299,11 @@ export class WeaponSystem {
       this.burstRemaining = Math.min(WEAPONS.smg.burstCount - 1, this.heldItem.ammo);
       this.burstTimer = WEAPONS.smg.burstInterval;
       this.cooldown = WEAPONS.smg.cooldown;
+    } else if (type === 'dual') {
+      this.dualSide = this.dualSide === 1 ? -1 : 1;
+      this.fireGunPellet(eye, forward, 'dual', projectiles, events, false, true, 0, this.dualSide);
+      this.heldItem.ammo--;
+      this.cooldown = WEAPONS.dual.cooldown;
     } else if (type === 'ak47') {
       this.fireGunPellet(eye, forward, 'ak47', projectiles, events, false);
       this.heldItem.ammo--;
@@ -294,20 +348,30 @@ export class WeaponSystem {
     projectiles: ProjectileManager,
     events: EventBus,
     isRocket: boolean,
-    emitFX = true
+    emitFX = true,
+    yawOffsetDeg = 0,
+    sideSign = 1
   ): void {
     const spreadDeg =
       weapon === 'shotgun'
         ? WEAPONS.shotgun.spreadDeg
         : weapon === 'smg'
           ? WEAPONS.smg.spreadDeg
-          : weapon === 'ak47'
-            ? WEAPONS.ak47.spreadDeg
-            : weapon === 'rpg'
-              ? 0.25
-              : WEAPONS.pistol.spreadDeg;
+          : weapon === 'dual'
+            ? WEAPONS.dual.spreadDeg
+            : weapon === 'ak47'
+              ? WEAPONS.ak47.spreadDeg
+              : weapon === 'revolver'
+                ? WEAPONS.revolver.spreadDeg
+                : weapon === 'railgun'
+                  ? WEAPONS.railgun.spreadDeg
+                  : weapon === 'shuriken'
+                    ? WEAPONS.shuriken.spreadDeg
+                    : weapon === 'rpg'
+                      ? 0.25
+                      : WEAPONS.pistol.spreadDeg;
     const spreadRad = (spreadDeg * Math.PI) / 180;
-    const sx = (this.rng.next() * 2 - 1) * spreadRad;
+    const sx = (this.rng.next() * 2 - 1) * spreadRad + (yawOffsetDeg * Math.PI) / 180;
     const sy = (this.rng.next() * 2 - 1) * spreadRad;
 
     let rx = -forward.z;
@@ -325,30 +389,47 @@ export class WeaponSystem {
       forward.z + rz * sx + uz * sy
     ).normalize();
 
-    const mx = eye.x + forward.x * (isRocket ? 0.85 : 0.55) + rx * 0.14 - ux * 0.08;
+    const sideOff = weapon === 'dual' ? 0.22 * sideSign : 0.14;
+    const mx = eye.x + forward.x * (isRocket ? 0.85 : 0.55) + rx * sideOff - ux * 0.08;
     const my = eye.y + forward.y * (isRocket ? 0.85 : 0.55) - uy * 0.08;
-    const mz = eye.z + forward.z * (isRocket ? 0.85 : 0.55) + rz * 0.14 - uz * 0.08;
+    const mz = eye.z + forward.z * (isRocket ? 0.85 : 0.55) + rz * sideOff - uz * 0.08;
 
-    projectiles.spawn(mx, my, mz, _dir.x, _dir.y, _dir.z, true, 0, events, isRocket);
+    const projStyle =
+      isRocket || weapon === 'rpg'
+        ? 'rocket'
+        : weapon === 'railgun'
+          ? 'rail'
+          : weapon === 'revolver'
+            ? 'revolver'
+            : weapon === 'shuriken'
+              ? 'shuriken'
+              : 'bullet';
+
+    projectiles.spawn(mx, my, mz, _dir.x, _dir.y, _dir.z, true, 0, events, isRocket, projStyle);
     if (emitFX) {
-      events.emit('muzzleFlash', {
-        x: mx,
-        y: my,
-        z: mz,
-        dx: _dir.x,
-        dy: _dir.y,
-        dz: _dir.z,
-        weapon,
-        fromPlayer: true,
-      });
-      if (!isRocket) {
+      if (weapon === 'railgun') {
+        events.emit('railShock', { x: mx, y: my, z: mz, dx: _dir.x, dy: _dir.y, dz: _dir.z });
+      }
+      if (weapon !== 'shuriken') {
+        events.emit('muzzleFlash', {
+          x: mx,
+          y: my,
+          z: mz,
+          dx: _dir.x,
+          dy: _dir.y,
+          dz: _dir.z,
+          weapon,
+          fromPlayer: true,
+        });
+      }
+      if (!isRocket && weapon !== 'railgun' && weapon !== 'shuriken') {
         events.emit('shellEjected', {
-          x: eye.x + forward.x * 0.35 + rx * 0.24 - ux * 0.12,
+          x: eye.x + forward.x * 0.35 + rx * (0.24 * sideSign) - ux * 0.12,
           y: eye.y + forward.y * 0.35 - uy * 0.12,
-          z: eye.z + forward.z * 0.35 + rz * 0.24 - uz * 0.12,
-          vx: rx * (2.6 + this.rng.next() * 1.1) + forward.x * 0.6,
+          z: eye.z + forward.z * 0.35 + rz * (0.24 * sideSign) - uz * 0.12,
+          vx: rx * sideSign * (2.6 + this.rng.next() * 1.1) + forward.x * 0.6,
           vy: 2.3 + this.rng.next() * 1.2,
-          vz: rz * (2.6 + this.rng.next() * 1.1) + forward.z * 0.6,
+          vz: rz * sideSign * (2.6 + this.rng.next() * 1.1) + forward.z * 0.6,
         });
       }
     }

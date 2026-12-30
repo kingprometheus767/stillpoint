@@ -490,6 +490,8 @@ export class EffectsSystem {
     rg.mesh.position.set(x, Math.max(0.18, y), z);
     rg.mesh.rotation.set(-Math.PI * 0.5, 0, Math.random() * Math.PI);
     rg.mesh.scale.setScalar(0.32);
+    rg.mat.color.setHex(0xff6b1a);
+    rg.mat.opacity = 0.9;
     rg.mesh.visible = true;
 
     // Intense flash light
@@ -518,6 +520,20 @@ export class EffectsSystem {
         1.1 + Math.random() * 0.8
       );
     }
+  }
+
+  spawnRailRing(x: number, y: number, z: number, dx: number, dy: number, dz: number): void {
+    const rg = this.rings.find((r) => r.timer <= 0) ?? this.rings[0];
+    rg.timer = 0.28;
+    rg.maxTime = 0.28;
+    rg.targetScale = 1.65;
+    rg.mesh.position.set(x + dx * 0.55, y + dy * 0.55, z + dz * 0.55);
+    rg.mesh.lookAt(x + dx * 10, y + dy * 10, z + dz * 10);
+    rg.mesh.scale.setScalar(0.14);
+    rg.mat.color.setHex(0x0ea5e9);
+    rg.mat.opacity = 0.92;
+    rg.mesh.visible = true;
+    this.spawnSparks(x, y, z, dx, dy, dz, 14, 1.8);
   }
 
   step(dtWorld: number, dtReal: number, camera: THREE.Camera): void {

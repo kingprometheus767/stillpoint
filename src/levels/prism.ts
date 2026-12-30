@@ -90,9 +90,10 @@ export const LEVEL_PRISM: LevelDef = {
     },
   ],
   items: [
-    { type: 'ak47', pos: [-1.4, 1.32, 12.7] },
-    { type: 'katana', pos: [1.5, 1.32, 12.7] },
-    { type: 'bottle', pos: [0.0, 1.3, 12.7] },
+    { type: 'revolver', pos: [-1.8, 1.32, 12.7] },
+    { type: 'railgun', pos: [0.0, 1.32, 12.7] },
+    { type: 'dual', pos: [1.8, 1.32, 12.7] },
+    { type: 'shuriken', pos: [-12.2, 1.35, 16.4] },
     { type: 'shotgun', pos: [-19.8, 2.65, -2.5] },
     { type: 'rpg', pos: [19.8, 2.65, -2.5] },
   ],

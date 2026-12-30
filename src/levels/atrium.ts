@@ -92,6 +92,8 @@ export const LEVEL_ATRIUM: LevelDef = {
     { type: 'bottle', pos: [1.6, 1.32, -6.0] },
     { type: 'monitor', pos: [0.0, 1.4, -6.0] },
     { type: 'smg', pos: [15.0, 0.25, 0.5] },
+    { type: 'revolver', pos: [-15.0, 0.25, 0.5] },
+    { type: 'shuriken', pos: [0.0, 1.12, 7.2] },
     { type: 'bottle', pos: [-8.5, 1.15, 7.2] },
   ],
   enemies: [

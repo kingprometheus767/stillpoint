@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ProjStyle } from '../levels/types.ts';
 
 const MAX_TRAILS = 128;
 const HISTORY_LEN = 24;
@@ -10,6 +11,7 @@ interface TrailSlot {
   bulletId: number;
   fromPlayer: boolean;
   isRocket: boolean;
+  style: ProjStyle;
   dying: boolean;
   fadeTimer: number;
   count: number;
@@ -37,6 +39,9 @@ export class BulletTrails {
   private readonly bulletGeo = new THREE.SphereGeometry(0.055, 10, 8);
   private readonly enemyColor = new THREE.Color(0xe61224);
   private readonly rocketColor = new THREE.Color(0xff4f0a);
+  private readonly railColor = new THREE.Color(0x0ea5e9);
+  private readonly revolverColor = new THREE.Color(0xf59e0b);
+  private readonly shurikenColor = new THREE.Color(0xdce6f5);
   private readonly playerColor = new THREE.Color(0xff6a00);
 
   constructor(enemyMat: THREE.MeshBasicMaterial, playerMat: THREE.MeshBasicMaterial) {
@@ -87,6 +92,7 @@ export class BulletTrails {
         bulletId: -1,
         fromPlayer: false,
         isRocket: false,
+        style: 'bullet',
         dying: false,
         fadeTimer: 0,
         count: 0,
@@ -122,7 +128,15 @@ export class BulletTrails {
     }
   }
 
-  onBulletSpawned(id: number, x: number, y: number, z: number, fromPlayer: boolean, isRocket = false): void {
+  onBulletSpawned(
+    id: number,
+    x: number,
+    y: number,
+    z: number,
+    fromPlayer: boolean,
+    isRocket = false,
+    style?: ProjStyle
+  ): void {
     let slot: TrailSlot | null = null;
     for (let i = 0; i < this.slots.length; i++) {
       if (!this.slots[i].active) {
@@ -131,12 +145,14 @@ export class BulletTrails {
       }
     }
     if (!slot) return;
+    const effStyle: ProjStyle = style ?? (isRocket ? 'rocket' : 'bullet');
     slot.active = true;
     slot.bulletId = id;
     slot.fromPlayer = fromPlayer;
-    slot.isRocket = isRocket;
+    slot.isRocket = isRocket || effStyle === 'rocket';
+    slot.style = effStyle;
     slot.dying = false;
-    slot.fadeTimer = FADE_DURATION;
+    slot.fadeTimer = effStyle === 'rail' ? FADE_DURATION * 1.4 : FADE_DURATION;
     slot.count = 2;
     slot.pts[0] = x;
     slot.pts[1] = y;
@@ -149,8 +165,12 @@ export class BulletTrails {
     slot.headZ = z;
     slot.mesh.visible = true;
     slot.bulletMesh.visible = true;
-    slot.bulletMesh.material = isRocket ? this.enemyMatRef : fromPlayer ? this.playerMatRef : this.enemyMatRef;
-    slot.bulletMesh.scale.setScalar(isRocket ? 2.2 : fromPlayer ? 0.6 : 1.0);
+    slot.bulletMesh.material = slot.isRocket ? this.enemyMatRef : fromPlayer ? this.playerMatRef : this.enemyMatRef;
+    slot.bulletMesh.scale.set(
+      slot.isRocket ? 2.2 : effStyle === 'shuriken' ? 2.2 : effStyle === 'rail' ? 1.4 : effStyle === 'revolver' ? 1.1 : fromPlayer ? 0.65 : 1.0,
+      slot.isRocket ? 2.2 : effStyle === 'shuriken' ? 0.28 : effStyle === 'rail' ? 1.4 : effStyle === 'revolver' ? 1.1 : fromPlayer ? 0.65 : 1.0,
+      slot.isRocket ? 2.2 : effStyle === 'shuriken' ? 2.2 : effStyle === 'rail' ? 1.4 : effStyle === 'revolver' ? 1.1 : fromPlayer ? 0.65 : 1.0
+    );
     slot.bulletMesh.position.set(x, y, z);
     this.idToSlot.set(id, slot);
   }
@@ -226,9 +246,31 @@ export class BulletTrails {
       const s = this.slots[i];
       if (!s.active || s.count < 2) continue;
 
-      const fade = s.dying ? Math.max(0, s.fadeTimer / FADE_DURATION) : 1.0;
-      const baseColor = s.isRocket ? this.rocketColor : s.fromPlayer ? this.playerColor : this.enemyColor;
-      const baseWidth = s.isRocket ? 0.095 : s.fromPlayer ? 0.022 : 0.044;
+      const fade = s.dying ? Math.max(0, s.fadeTimer / (s.style === 'rail' ? FADE_DURATION * 1.4 : FADE_DURATION)) : 1.0;
+      const baseColor =
+        s.style === 'rail'
+          ? this.railColor
+          : s.style === 'revolver'
+            ? this.revolverColor
+            : s.style === 'shuriken'
+              ? this.shurikenColor
+              : s.isRocket
+                ? this.rocketColor
+                : s.fromPlayer
+                  ? this.playerColor
+                  : this.enemyColor;
+      const baseWidth =
+        s.style === 'rail'
+          ? 0.068
+          : s.isRocket
+            ? 0.095
+            : s.style === 'shuriken'
+              ? 0.036
+              : s.style === 'revolver'
+                ? 0.04
+                : s.fromPlayer
+                  ? 0.022
+                  : 0.044;
 
       const n = s.count;
       const posArr = s.posAttr.array as Float32Array;

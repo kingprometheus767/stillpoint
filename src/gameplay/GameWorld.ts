@@ -35,6 +35,9 @@ export class GameWorld {
   reinforcementsSpawned = false;
   levelCleared = false;
   private nextEnemyId = 1;
+  multiplayerMode = false;
+  onRemotePlayerHit: ((remoteId: string, ix: number, iy: number, iz: number) => void) | null = null;
+  remoteHitQuery: ((ax: number, ay: number, az: number, bx: number, by: number, bz: number) => { remoteId: string; t: number } | null) | null = null;
   private recordEnabled = true;
   private explosionSeed = 30000;
   private cachedCallbacks: WeaponActionCallbacks | null = null;
@@ -162,9 +165,17 @@ export class GameWorld {
       this.items.spawn(it.type, it.pos[0], it.pos[1], it.pos[2], 'loose');
     }
 
-    for (const sp of def.enemies) {
-      this.spawnEnemy(sp);
+    if (!this.multiplayerMode) {
+      for (const sp of def.enemies) {
+        this.spawnEnemy(sp);
+      }
     }
+  }
+
+  spawnSparringBot(): void {
+    const def = this.currentLevel;
+    const sp = def.enemies[Math.floor(this.rng.next() * def.enemies.length)];
+    if (sp) this.spawnEnemy(sp);
   }
 
   private spawnEnemy(sp: EnemySpawn): EnemyAgent {
@@ -429,7 +440,7 @@ export class GameWorld {
         this.spawnEnemy(sp);
       }
     }
-    if (this.livingEnemyCount() === 0 && (!reinf || this.reinforcementsSpawned) && !this.levelCleared) {
+    if (this.livingEnemyCount() === 0 && (!reinf || this.reinforcementsSpawned) && !this.levelCleared && !this.multiplayerMode) {
       this.levelCleared = true;
       if (this.recordEnabled) {
         this.recorder.forceSample(() => this.captureReplayFrame());
@@ -683,6 +694,25 @@ export class GameWorld {
       },
     };
 
+    // Check player projectiles against remote multiplayer challengers
+    if (this.multiplayerMode && this.remoteHitQuery && this.onRemotePlayerHit) {
+      for (let i = 0; i < this.projectiles.pool.length; i++) {
+        const b = this.projectiles.pool[i];
+        if (!b.alive || !b.fromPlayer) continue;
+        const rh = this.remoteHitQuery(b.prevPos.x, b.prevPos.y, b.prevPos.z, b.pos.x, b.pos.y, b.pos.z);
+        if (rh) {
+          const inv = 1 / Math.max(1e-4, Math.hypot(b.vel.x, b.vel.y, b.vel.z));
+          this.onRemotePlayerHit(rh.remoteId, b.vel.x * inv * 10, b.vel.y * inv * 10 + 1.8, b.vel.z * inv * 10);
+          if (b.pierceLeft > 0) {
+            b.pierceLeft--;
+          } else {
+            b.alive = false;
+            this.events.emit('bulletRemoved', { id: b.id, x: b.pos.x, y: b.pos.y, z: b.pos.z, reason: 'hit' });
+          }
+        }
+      }
+    }
+
     this.projectiles.step(
       dt,
       this.physics,
@@ -781,6 +811,7 @@ export class GameWorld {
           z: b.pos.z,
           fromPlayer: b.fromPlayer,
           isRocket: b.isRocket,
+          style: b.style,
         })),
     };
   }

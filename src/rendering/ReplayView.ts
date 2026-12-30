@@ -192,7 +192,7 @@ export class ReplayView {
       const bz = ba.z + (bb.z - ba.z) * alpha;
       if (!this.activeBulletIds.has(ba.id)) {
         this.activeBulletIds.add(ba.id);
-        trails.onBulletSpawned(ba.id, bx, by, bz, ba.fromPlayer, ba.isRocket ?? false);
+        trails.onBulletSpawned(ba.id, bx, by, bz, ba.fromPlayer, ba.isRocket ?? false, ba.style);
       } else {
         trails.recordBulletStep(ba.id, bx, by, bz);
         trails.setBulletRenderPos(ba.id, bx, by, bz);

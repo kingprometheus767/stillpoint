@@ -488,13 +488,22 @@ export class EnemyAgent implements AgentRoleView {
         this.burstTimer = 0.11;
       }
       this.fireCooldown = 1.25;
-    } else if (this.weapon === 'ak47') {
+    } else if (this.weapon === 'ak47' || this.weapon === 'dual') {
       ctx.projectiles.spawn(sx, sy, sz, ux, uy, uz, false, this.id, ctx.events);
       if (!isBurstFollowUp) {
-        this.burstLeft = 3;
-        this.burstTimer = 0.1;
+        this.burstLeft = this.weapon === 'dual' ? 4 : 3;
+        this.burstTimer = this.weapon === 'dual' ? 0.085 : 0.1;
       }
       this.fireCooldown = 1.35;
+    } else if (this.weapon === 'railgun') {
+      ctx.projectiles.spawn(sx, sy, sz, ux, uy, uz, false, this.id, ctx.events, false, 'rail');
+      this.fireCooldown = 2.4;
+    } else if (this.weapon === 'revolver') {
+      ctx.projectiles.spawn(sx, sy, sz, ux, uy, uz, false, this.id, ctx.events, false, 'revolver');
+      this.fireCooldown = 1.45;
+    } else if (this.weapon === 'shuriken') {
+      ctx.projectiles.spawn(sx, sy, sz, ux, uy, uz, false, this.id, ctx.events, false, 'shuriken');
+      this.fireCooldown = 1.05;
     } else if (this.weapon === 'rpg') {
       ctx.projectiles.spawn(sx, sy, sz, ux, uy, uz, false, this.id, ctx.events, true);
       this.fireCooldown = 2.8;
@@ -771,15 +780,23 @@ export class EnemyAgent implements AgentRoleView {
       if (claimer !== undefined && claimer !== this.id) continue;
       // Weapon-tier priority bonus makes disarmed enemies strongly prefer power weapons
       const tierBonus =
-        it.type === 'rpg'
-          ? 5.0
-          : it.type === 'ak47'
-            ? 4.0
-            : it.type === 'shotgun'
-              ? 3.0
-              : it.type === 'smg'
-                ? 2.5
-                : 0;
+        it.type === 'railgun'
+          ? 5.5
+          : it.type === 'rpg'
+            ? 5.0
+            : it.type === 'ak47'
+              ? 4.0
+              : it.type === 'dual'
+                ? 3.8
+                : it.type === 'revolver'
+                  ? 3.4
+                  : it.type === 'shotgun'
+                    ? 3.0
+                    : it.type === 'smg'
+                      ? 2.5
+                      : it.type === 'shuriken'
+                        ? 2.0
+                        : 0;
       const rawDist = Math.hypot(it.pos.x - this.pos.x, it.pos.z - this.pos.z) + Math.abs(it.pos.y - this.pos.y) * 2.5;
       const d = Math.max(0.1, rawDist - tierBonus);
       if (d < bestDist) {

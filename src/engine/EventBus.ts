@@ -1,9 +1,9 @@
-import type { WeaponType } from '../levels/types.ts';
+import type { ProjStyle, WeaponType } from '../levels/types.ts';
 
-export type ShatterKind = 'enemy' | 'glass' | 'bottle' | 'monitor';
+export type ShatterKind = 'enemy' | 'challenger' | 'glass' | 'bottle' | 'monitor';
 
 export interface GameEvents {
-  bulletSpawned: { id: number; x: number; y: number; z: number; fromPlayer: boolean; isRocket?: boolean };
+  bulletSpawned: { id: number; x: number; y: number; z: number; fromPlayer: boolean; isRocket?: boolean; style?: ProjStyle };
   bulletRemoved: { id: number; x: number; y: number; z: number; reason: 'hit' | 'clash' | 'expire' };
   explosion: { x: number; y: number; z: number; radius: number; fromPlayer: boolean; seed: number };
   shellEjected: { x: number; y: number; z: number; vx: number; vy: number; vz: number };
@@ -37,6 +37,8 @@ export interface GameEvents {
   nearMiss: { x: number; y: number; z: number };
   impactSpark: { x: number; y: number; z: number; nx: number; ny: number; nz: number };
   disarm: { enemyId: number };
+  railShock: { x: number; y: number; z: number; dx: number; dy: number; dz: number };
+  callout: { text: string; tone: 'cyan' | 'red' | 'gold' };
   levelCleared: {};
 }
 

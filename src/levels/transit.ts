@@ -115,10 +115,10 @@ export const LEVEL_TRANSIT: LevelDef = {
   items: [
     { type: 'ak47', pos: [-1.8, 2.45, 14.3] },
     { type: 'katana', pos: [1.8, 2.45, 14.3] },
-    { type: 'bottle', pos: [-0.2, 2.45, 14.3] },
-    { type: 'shotgun', pos: [-21.2, 3.65, 0.0] },
-    { type: 'rpg', pos: [0.0, 2.55, -12.9] },
-    { type: 'monitor', pos: [21.2, 3.7, 0.0] },
+    { type: 'shuriken', pos: [-0.2, 2.45, 14.3] },
+    { type: 'dual', pos: [-21.2, 3.65, 0.0] },
+    { type: 'railgun', pos: [0.0, 2.55, -12.9] },
+    { type: 'revolver', pos: [21.2, 3.7, 0.0] },
   ],
   enemies: [
     { pos: [-13.5, 1.2, 7.5], weapon: 'pistol', roleHint: 'flanker' },

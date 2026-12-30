@@ -89,11 +89,11 @@ export const LEVEL_REACTOR: LevelDef = {
     { id: 'rc_jp_e', pos: [14.2, 0, -10.5], boost: [-3.2, 13.8, -5.8] },
   ],
   items: [
-    { type: 'pistol', pos: [-1.6, 1.24, 15.8] },
+    { type: 'revolver', pos: [-1.6, 1.24, 15.8] },
     { type: 'katana', pos: [0.0, 1.24, 15.8] },
-    { type: 'bottle', pos: [1.6, 1.24, 15.8] },
-    { type: 'ak47', pos: [-19.8, 2.65, 1.5] },
-    { type: 'shotgun', pos: [19.8, 2.65, 1.5] },
+    { type: 'shuriken', pos: [1.6, 1.24, 15.8] },
+    { type: 'dual', pos: [-19.8, 2.65, 1.5] },
+    { type: 'railgun', pos: [19.8, 2.65, 1.5] },
     { type: 'rpg', pos: [0.0, 5.05, -19.8] },
   ],
   enemies: [

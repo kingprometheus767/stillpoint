@@ -23,15 +23,30 @@ export interface WorldItem {
 }
 
 export function isWeaponType(t: ItemType): t is WeaponType {
-  return t === 'pistol' || t === 'shotgun' || t === 'smg' || t === 'ak47' || t === 'rpg' || t === 'katana';
+  return (
+    t === 'pistol' ||
+    t === 'revolver' ||
+    t === 'shotgun' ||
+    t === 'smg' ||
+    t === 'dual' ||
+    t === 'ak47' ||
+    t === 'railgun' ||
+    t === 'rpg' ||
+    t === 'katana' ||
+    t === 'shuriken'
+  );
 }
 
 export function defaultAmmo(t: ItemType): number {
   if (t === 'pistol') return WEAPONS.pistol.ammo;
+  if (t === 'revolver') return WEAPONS.revolver.ammo;
   if (t === 'shotgun') return WEAPONS.shotgun.ammo;
   if (t === 'smg') return WEAPONS.smg.ammo;
+  if (t === 'dual') return WEAPONS.dual.ammo;
   if (t === 'ak47') return WEAPONS.ak47.ammo;
+  if (t === 'railgun') return WEAPONS.railgun.ammo;
   if (t === 'rpg') return WEAPONS.rpg.ammo;
+  if (t === 'shuriken') return WEAPONS.shuriken.ammo;
   return 0;
 }
 

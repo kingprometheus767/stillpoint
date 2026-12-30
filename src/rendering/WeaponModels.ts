@@ -501,6 +501,117 @@ function buildRpgModel(mats: MaterialLibrary): THREE.Group {
   return g;
 }
 
+function buildRevolverModel(mats: MaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const obs = mats.weaponObsidian;
+  const stl = mats.weaponSteel;
+  const wood = mats.weaponWood;
+  const edge = mats.weaponEdge;
+
+  // Long heavy vented-rib steel barrel
+  addCyl(g, 0.015, 0.016, 0.34, 8, 0, 0.044, -0.175, stl, Math.PI * 0.5, edge);
+  addBox(g, 0.02, 0.016, 0.32, 0, 0.06, -0.17, stl, edge);
+  addBox(g, 0.022, 0.016, 0.24, 0, 0.024, -0.15, obs); // underlug ejector housing
+  addCyl(g, 0.008, 0.008, 0.01, 8, 0, 0.044, -0.348, obs, Math.PI * 0.5, undefined, false);
+
+  // Sculpted frame + 6-chamber fluted steel cylinder
+  addBox(g, 0.036, 0.072, 0.125, 0, 0.028, 0.018, stl, edge);
+  const cyl = addCyl(g, 0.027, 0.027, 0.068, 12, 0, 0.028, -0.015, obs, Math.PI * 0.5, edge);
+  cyl.rotation.z = 0.26;
+  // External hammer spur + trigger guard
+  const hammer = addBox(g, 0.012, 0.026, 0.022, 0, 0.064, 0.074, stl);
+  hammer.rotation.x = 0.65;
+  addBox(g, 0.012, 0.006, 0.062, 0, -0.034, -0.006, obs, undefined, false);
+  addBox(g, 0.012, 0.028, 0.008, 0, -0.019, -0.035, obs, undefined, false);
+
+  // Classic mahogany curved grip + brass cap
+  const grip = addBox(g, 0.034, 0.132, 0.056, 0, -0.068, 0.062, wood, edge);
+  grip.rotation.x = 0.36;
+  const butt = addBox(g, 0.036, 0.014, 0.06, 0, -0.134, 0.088, mats.brassMat);
+  butt.rotation.x = 0.36;
+
+  // Crimson front blade sight
+  addBox(g, 0.008, 0.018, 0.016, 0, 0.078, -0.31, mats.enemyCore, undefined, false);
+  return g;
+}
+
+function buildRailgunModel(mats: MaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const obs = mats.weaponObsidian;
+  const stl = mats.weaponSteel;
+  const edge = mats.weaponEdge;
+
+  // Main electromagnetic chassis + buttstock
+  addBox(g, 0.072, 0.105, 0.36, 0, 0.022, 0.02, obs, edge);
+  const stock = addBox(g, 0.048, 0.11, 0.28, 0, -0.018, 0.32, obs, edge);
+  stock.rotation.x = 0.14;
+  addBox(g, 0.052, 0.115, 0.02, 0, -0.036, 0.46, stl);
+  const grip = addBox(g, 0.036, 0.125, 0.052, 0, -0.076, 0.1, mats.weaponGrip);
+  grip.rotation.x = 0.26;
+
+  // Twin parallel split accelerator rails flanking glowing cyan plasma channel
+  addBox(g, 0.024, 0.026, 0.56, -0.028, 0.034, -0.4, stl, mats.ricochetEdge);
+  addBox(g, 0.024, 0.026, 0.56, 0.028, 0.034, -0.4, stl, mats.ricochetEdge);
+  addBox(g, 0.018, 0.014, 0.52, 0, 0.034, -0.39, mats.jumpPadMat, undefined, false);
+
+  // Brass/copper magnetic induction coil bands
+  for (let i = 0; i < 4; i++) {
+    addBox(g, 0.088, 0.064, 0.022, 0, 0.034, -0.22 - i * 0.12, mats.brassMat, undefined, false);
+  }
+
+  // Holographic precision optic hood
+  addBox(g, 0.044, 0.042, 0.15, 0, 0.095, -0.02, obs, mats.ricochetEdge);
+  addBox(g, 0.016, 0.016, 0.006, 0, 0.095, -0.095, mats.jumpPadMat, undefined, false);
+
+  // Under-barrel capacitor pack
+  addBox(g, 0.058, 0.052, 0.24, 0, -0.046, -0.14, stl, edge);
+  return g;
+}
+
+function buildDualModel(mats: MaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const obs = mats.weaponObsidian;
+  const stl = mats.weaponSteel;
+  const edge = mats.weaponEdge;
+
+  // Sleek ported machine pistol with extended mag & compensator
+  addBox(g, 0.042, 0.048, 0.24, 0, 0.034, -0.05, obs, edge);
+  addBox(g, 0.036, 0.014, 0.22, 0, 0.06, -0.045, stl);
+  addBox(g, 0.032, 0.034, 0.06, 0, 0.034, -0.195, stl, edge); // ported compensator
+  addBox(g, 0.038, 0.026, 0.18, 0, 0.0, -0.035, obs, edge);
+  const grip = addBox(g, 0.034, 0.125, 0.048, 0, -0.066, 0.045, mats.weaponGrip);
+  grip.rotation.x = 0.22;
+  const extMag = addBox(g, 0.028, 0.12, 0.038, 0, -0.155, 0.072, stl, edge);
+  extMag.rotation.x = 0.22;
+  addBox(g, 0.007, 0.007, 0.006, 0, 0.07, -0.15, mats.enemyCore, undefined, false);
+  return g;
+}
+
+function buildShurikenModel(mats: MaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const bladeGeo = new THREE.ConeGeometry(0.032, 0.115, 4);
+  bladeGeo.scale(0.32, 1.0, 1.0);
+  // 4 razor-sharp bevel points radiating horizontally in XZ plane
+  for (let i = 0; i < 4; i++) {
+    const arm = new THREE.Mesh(bladeGeo, mats.bladeMat);
+    const a = (i * Math.PI) / 2;
+    arm.rotation.z = -Math.PI * 0.5;
+    arm.rotation.y = a;
+    arm.position.set(Math.cos(a) * 0.072, 0, -Math.sin(a) * 0.072);
+    arm.castShadow = true;
+    g.add(arm);
+    arm.add(new THREE.LineSegments(new THREE.EdgesGeometry(bladeGeo, 25), mats.bladeEdge));
+  }
+  const hubGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.012, 8);
+  const hub = new THREE.Mesh(hubGeo, mats.weaponObsidian);
+  g.add(hub);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.004, 6, 12), mats.enemyCore);
+  ring.rotation.x = Math.PI * 0.5;
+  ring.position.y = 0.005;
+  g.add(ring);
+  return g;
+}
+
 function buildBottleModel(mats: MaterialLibrary): THREE.Group {
   const g = new THREE.Group();
   const body = addCyl(g, 0.055, 0.058, 0.21, 10, 0, -0.02, 0, mats.bottleMat, 0, mats.glassEdge, false);
@@ -536,10 +647,14 @@ function getTemplate(type: ItemType, mats: MaterialLibrary): THREE.Group {
   if (!tpl) {
     if (type === 'katana') tpl = buildKatanaModel(mats);
     else if (type === 'pistol') tpl = buildPistolModel(mats);
+    else if (type === 'revolver') tpl = buildRevolverModel(mats);
     else if (type === 'shotgun') tpl = buildShotgunModel(mats);
     else if (type === 'smg') tpl = buildSmgModel(mats);
+    else if (type === 'dual') tpl = buildDualModel(mats);
     else if (type === 'ak47') tpl = buildAk47Model(mats);
+    else if (type === 'railgun') tpl = buildRailgunModel(mats);
     else if (type === 'rpg') tpl = buildRpgModel(mats);
+    else if (type === 'shuriken') tpl = buildShurikenModel(mats);
     else if (type === 'bottle') tpl = buildBottleModel(mats);
     else tpl = buildMonitorModel(mats);
     map.set(type, tpl);

@@ -1,7 +1,42 @@
 import * as THREE from 'three';
 import { COLORS } from '../config.ts';
+import {
+  enhanceArchitecturalMaterial,
+  enhanceCrystalMaterial,
+  enhanceWeaponMaterial,
+} from './CustomShaders.ts';
+
+function makeOutlineMaterial(hex: number, thickness = 0.015, opacity = 0.88): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uThickness: { value: thickness },
+      uColor: { value: new THREE.Color(hex) },
+      uOpacity: { value: opacity },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aSmoothNormal;
+      uniform float uThickness;
+      void main() {
+        vec3 extruded = position + normalize(aSmoothNormal) * uThickness;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(extruded, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      void main() {
+        gl_FragColor = vec4(uColor, uOpacity);
+      }
+    `,
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+  });
+}
 
 export class MaterialLibrary {
+  readonly uTime = { value: 0 };
+
   readonly wallWhite: THREE.MeshLambertMaterial;
   readonly concrete: THREE.MeshLambertMaterial;
   readonly trimDark: THREE.MeshPhongMaterial;
@@ -12,7 +47,12 @@ export class MaterialLibrary {
   readonly enemyShell: THREE.MeshPhongMaterial;
   readonly enemyOutline: THREE.ShaderMaterial;
   readonly enemyCore: THREE.MeshBasicMaterial;
+  readonly challengerShell: THREE.MeshPhongMaterial;
+  readonly challengerOutline: THREE.ShaderMaterial;
+  readonly challengerCore: THREE.MeshBasicMaterial;
+
   readonly enemyShard: THREE.MeshPhongMaterial;
+  readonly challengerShard: THREE.MeshPhongMaterial;
   readonly glassShard: THREE.MeshPhongMaterial;
   readonly bottleShard: THREE.MeshPhongMaterial;
   readonly monitorShard: THREE.MeshPhongMaterial;
@@ -41,7 +81,11 @@ export class MaterialLibrary {
 
   constructor() {
     this.wallWhite = new THREE.MeshLambertMaterial({ color: COLORS.worldWhite });
+    enhanceArchitecturalMaterial(this.wallWhite, 0.042, 0.085);
+
     this.concrete = new THREE.MeshLambertMaterial({ color: COLORS.concrete });
+    enhanceArchitecturalMaterial(this.concrete, 0.055, 0.095);
+
     this.trimDark = new THREE.MeshPhongMaterial({
       color: COLORS.trimDark,
       specular: 0x4a5362,
@@ -70,49 +114,43 @@ export class MaterialLibrary {
       opacity: 0.65,
     });
 
-    // Faceted maroon crystal enemies with crisp specular facet glints (fast Blinn-Phong)
+    // Faceted maroon crystal enemies with Fresnel rim & upward energy pulse GLSL shader
     this.enemyShell = new THREE.MeshPhongMaterial({
       color: 0x9e1329,
       emissive: 0x36040c,
       specular: 0xff92a4,
-      shininess: 74,
+      shininess: 78,
       flatShading: true,
     });
-
-    // Smooth-normal BackSide crimson silhouette outline
-    this.enemyOutline = new THREE.ShaderMaterial({
-      uniforms: {
-        uThickness: { value: 0.015 },
-        uColor: { value: new THREE.Color(0xff1e3c) },
-        uOpacity: { value: 0.88 },
-      },
-      vertexShader: /* glsl */ `
-        attribute vec3 aSmoothNormal;
-        uniform float uThickness;
-        void main() {
-          vec3 extruded = position + normalize(aSmoothNormal) * uThickness;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(extruded, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uColor;
-        uniform float uOpacity;
-        void main() {
-          gl_FragColor = vec4(uColor, uOpacity);
-        }
-      `,
-      side: THREE.BackSide,
-      transparent: true,
-      depthWrite: false,
-    });
-
+    enhanceCrystalMaterial(this.enemyShell, this.uTime, 0xff2448, 0.92);
+    this.enemyOutline = makeOutlineMaterial(0xff1e3c, 0.015, 0.88);
     this.enemyCore = new THREE.MeshBasicMaterial({ color: 0xff1e3c });
+
+    // Electric cyan-cobalt crystal variant for remote multiplayer opponents
+    this.challengerShell = new THREE.MeshPhongMaterial({
+      color: 0x0b5ed7,
+      emissive: 0x03224d,
+      specular: 0x8be9ff,
+      shininess: 88,
+      flatShading: true,
+    });
+    enhanceCrystalMaterial(this.challengerShell, this.uTime, 0x22d3ee, 1.0);
+    this.challengerOutline = makeOutlineMaterial(0x0ea5e9, 0.016, 0.9);
+    this.challengerCore = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
 
     this.enemyShard = new THREE.MeshPhongMaterial({
       color: 0x9e1329,
       emissive: 0x3a050e,
       specular: 0xff92a4,
       shininess: 74,
+      flatShading: true,
+    });
+
+    this.challengerShard = new THREE.MeshPhongMaterial({
+      color: 0x0b5ed7,
+      emissive: 0x052c65,
+      specular: 0x7dd3fc,
+      shininess: 80,
       flatShading: true,
     });
 
@@ -141,19 +179,21 @@ export class MaterialLibrary {
       flatShading: true,
     });
 
-    // Multi-material weapon palette (lightweight Blinn-Phong + Lambert)
+    // Multi-material weapon palette with lightweight Fresnel steel sheen
     this.weaponObsidian = new THREE.MeshPhongMaterial({
       color: 0x12161f,
       specular: 0x4c596e,
-      shininess: 52,
+      shininess: 54,
     });
+    enhanceWeaponMaterial(this.weaponObsidian, 0.16);
 
     this.weaponSteel = new THREE.MeshPhongMaterial({
       color: 0x3c4758,
       specular: 0xb8cae0,
-      shininess: 85,
+      shininess: 88,
       flatShading: true,
     });
+    enhanceWeaponMaterial(this.weaponSteel, 0.24);
 
     this.weaponGrip = new THREE.MeshLambertMaterial({ color: 0x1d212a });
 
@@ -177,7 +217,7 @@ export class MaterialLibrary {
       opacity: 0.78,
     });
 
-    // Two-tone folded katana steel: mirror-bright hamon bevel + satin spine flat
+    // Two-tone folded katana steel
     this.bladeMat = new THREE.MeshPhongMaterial({
       color: 0xe2ecf8,
       emissive: 0x141b24,
@@ -185,6 +225,7 @@ export class MaterialLibrary {
       shininess: 140,
       flatShading: true,
     });
+    enhanceWeaponMaterial(this.bladeMat, 0.28);
 
     this.bladeSpine = new THREE.MeshPhongMaterial({
       color: 0x5d6b7e,
@@ -225,13 +266,13 @@ export class MaterialLibrary {
       depthWrite: false,
     });
 
-    // Interactive arena mechanic materials (lightweight Blinn-Phong / Basic)
     this.ricochetMat = new THREE.MeshPhongMaterial({
       color: 0xc2d6ec,
       emissive: 0x101c2b,
       specular: 0xffffff,
       shininess: 145,
     });
+    enhanceWeaponMaterial(this.ricochetMat, 0.34);
 
     this.ricochetEdge = new THREE.LineBasicMaterial({
       color: 0x0ea5e9,
@@ -246,8 +287,13 @@ export class MaterialLibrary {
       shininess: 95,
       flatShading: true,
     });
+    enhanceCrystalMaterial(this.hazardCore, this.uTime, 0xff6b2b, 0.85);
 
     this.jumpPadMat = new THREE.MeshBasicMaterial({ color: 0x0ea5e9 });
+  }
+
+  updateTime(t: number): void {
+    this.uTime.value = t;
   }
 
   dispose(): void {}

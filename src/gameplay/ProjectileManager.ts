@@ -8,12 +8,14 @@ import {
   segmentSphereHit,
   type PhysicsWorld,
 } from '../engine/Physics.ts';
+import type { ProjStyle } from '../levels/types.ts';
 
 export interface Bullet {
   id: number;
   alive: boolean;
   fromPlayer: boolean;
   isRocket: boolean;
+  style: ProjStyle;
   ownerId: number;
   pos: Vector3;
   prevPos: Vector3;
@@ -21,6 +23,9 @@ export interface Bullet {
   age: number;
   maxAge: number;
   bounces: number;
+  wallBounceLeft: number;
+  pierceLeft: number;
+  hitEnemyIds: number[];
   nearMissed: boolean;
   smokeDistAcc: number;
 }
@@ -58,6 +63,7 @@ export class ProjectileManager {
         alive: false,
         fromPlayer: false,
         isRocket: false,
+        style: 'bullet',
         ownerId: -1,
         pos: new Vector3(),
         prevPos: new Vector3(),
@@ -65,6 +71,9 @@ export class ProjectileManager {
         age: 0,
         maxAge: 3.5,
         bounces: 0,
+        wallBounceLeft: 0,
+        pierceLeft: 0,
+        hitEnemyIds: [],
         nearMissed: false,
         smokeDistAcc: 0,
       });
@@ -88,7 +97,8 @@ export class ProjectileManager {
     fromPlayer: boolean,
     ownerId: number,
     events: EventBus,
-    isRocket = false
+    isRocket = false,
+    style?: ProjStyle
   ): Bullet | null {
     let slot: Bullet | null = null;
     for (let i = 0; i < this.pool.length; i++) {
@@ -98,29 +108,41 @@ export class ProjectileManager {
       }
     }
     if (!slot) return null;
+    const effStyle: ProjStyle = style ?? (isRocket ? 'rocket' : 'bullet');
+    const effRocket = isRocket || effStyle === 'rocket';
     const len = Math.hypot(dx, dy, dz) || 1;
-    const speed = isRocket
+    const speed = effRocket
       ? fromPlayer
         ? PROJECTILES.playerRocketSpeed
         : PROJECTILES.enemyRocketSpeed
-      : fromPlayer
-        ? PROJECTILES.playerSpeed
-        : PROJECTILES.enemySpeed;
+      : effStyle === 'rail'
+        ? PROJECTILES.railgunSpeed
+        : effStyle === 'revolver'
+          ? PROJECTILES.revolverSpeed
+          : effStyle === 'shuriken'
+            ? PROJECTILES.shurikenSpeed
+            : fromPlayer
+              ? PROJECTILES.playerSpeed
+              : PROJECTILES.enemySpeed;
 
     slot.id = this.nextId++;
     slot.alive = true;
     slot.fromPlayer = fromPlayer;
-    slot.isRocket = isRocket;
+    slot.isRocket = effRocket;
+    slot.style = effStyle;
     slot.ownerId = ownerId;
     slot.pos.set(ox, oy, oz);
     slot.prevPos.set(ox, oy, oz);
     slot.vel.set((dx / len) * speed, (dy / len) * speed, (dz / len) * speed);
     slot.age = 0;
-    slot.maxAge = isRocket ? 5.0 : fromPlayer ? 1.8 : 4.2;
+    slot.maxAge = effRocket ? 5.0 : effStyle === 'rail' ? 1.5 : effStyle === 'shuriken' ? 3.2 : fromPlayer ? 1.8 : 4.2;
     slot.bounces = 0;
+    slot.wallBounceLeft = effStyle === 'revolver' ? 1 : 0;
+    slot.pierceLeft = effStyle === 'rail' ? 3 : 0;
+    slot.hitEnemyIds.length = 0;
     slot.nearMissed = false;
     slot.smokeDistAcc = 0;
-    events.emit('bulletSpawned', { id: slot.id, x: ox, y: oy, z: oz, fromPlayer, isRocket });
+    events.emit('bulletSpawned', { id: slot.id, x: ox, y: oy, z: oz, fromPlayer, isRocket: effRocket, style: effStyle });
     return slot;
   }
 
@@ -206,10 +228,8 @@ export class ProjectileManager {
             const cx = ax + (bx - ax) * t;
             const cy = ay + (by - ay) * t;
             const cz = az + (bz - az) * t;
-            b.alive = false;
             other.alive = false;
             events.emit('bulletDeflected', { x: cx, y: cy, z: cz });
-            events.emit('bulletRemoved', { id: b.id, x: cx, y: cy, z: cz, reason: 'clash' });
             events.emit('bulletRemoved', {
               id: other.id,
               x: other.pos.x,
@@ -220,8 +240,13 @@ export class ProjectileManager {
             if (other.isRocket) {
               onExplosion?.(other.pos.x, other.pos.y, other.pos.z, other.fromPlayer, other.ownerId);
             }
-            clashed = true;
-            break;
+            // Railgun slugs & shurikens slice straight through enemy bullets
+            if (b.style !== 'rail' && b.style !== 'shuriken') {
+              b.alive = false;
+              events.emit('bulletRemoved', { id: b.id, x: cx, y: cy, z: cz, reason: 'clash' });
+              clashed = true;
+              break;
+            }
           }
         }
         if (clashed) continue;
@@ -272,19 +297,32 @@ export class ProjectileManager {
       // Enemy hits (only player projectiles directly hit enemies)
       if (b.fromPlayer) {
         const eHit = enemies.hitSegment(ax, ay, az, bx, by, bz);
-        if (eHit && eHit.t < worldT) {
+        if (eHit && eHit.t < worldT && !b.hitEnemyIds.includes(eHit.enemyId)) {
           const hx = ax + dx * eHit.t;
           const hy = ay + dy * eHit.t;
           const hz = az + dz * eHit.t;
-          b.alive = false;
-          events.emit('bulletRemoved', { id: b.id, x: hx, y: hy, z: hz, reason: 'hit' });
+          b.hitEnemyIds.push(eHit.enemyId);
           if (b.isRocket) {
+            b.alive = false;
+            events.emit('bulletRemoved', { id: b.id, x: hx, y: hy, z: hz, reason: 'hit' });
             onExplosion?.(hx, hy, hz, true, b.ownerId);
-          } else {
-            const inv = 1 / Math.max(1e-4, Math.hypot(b.vel.x, b.vel.y, b.vel.z));
-            enemies.onBulletHit(eHit.enemyId, b.vel.x * inv * 9.5, b.vel.y * inv * 9.5 + 1.5, b.vel.z * inv * 9.5);
+            continue;
           }
-          continue;
+          const inv = 1 / Math.max(1e-4, Math.hypot(b.vel.x, b.vel.y, b.vel.z));
+          const knock = b.style === 'rail' ? 14.5 : b.style === 'revolver' ? 12.0 : 9.5;
+          enemies.onBulletHit(eHit.enemyId, b.vel.x * inv * knock, b.vel.y * inv * knock + 1.5, b.vel.z * inv * knock);
+          if (b.bounces > 0) {
+            events.emit('callout', { text: 'RICOCHET KILL', tone: 'cyan' });
+          } else if (b.hitEnemyIds.length >= 2 && b.style === 'rail') {
+            events.emit('callout', { text: `RAIL PIERCE ×${b.hitEnemyIds.length}`, tone: 'cyan' });
+          }
+          if (b.pierceLeft > 0) {
+            b.pierceLeft--;
+          } else {
+            b.alive = false;
+            events.emit('bulletRemoved', { id: b.id, x: hx, y: hy, z: hz, reason: 'hit' });
+            continue;
+          }
         }
       } else if (playerAlive) {
         // Enemy projectile vs player capsule
@@ -343,7 +381,9 @@ export class ProjectileManager {
           onHazardHit?.(this.hit.box.id, b.fromPlayer);
           continue;
         }
-        if (!b.isRocket && this.hit.box?.kind === 'ricochet' && b.bounces < 2) {
+        const isRicochetWall = this.hit.box?.kind === 'ricochet';
+        const canBounce = !b.isRocket && ((isRicochetWall && b.bounces < 2) || (b.wallBounceLeft > 0 && b.bounces < 2));
+        if (canBounce) {
           const nx = this.hit.nx;
           const ny = this.hit.ny;
           const nz = this.hit.nz;
@@ -360,6 +400,7 @@ export class ProjectileManager {
             this.hit.y + ny * 0.025 + b.vel.y * remDt,
             this.hit.z + nz * 0.025 + b.vel.z * remDt
           );
+          if (!isRicochetWall && b.wallBounceLeft > 0) b.wallBounceLeft--;
           b.bounces++;
           events.emit('bulletRicochet', { id: b.id, x: this.hit.x, y: this.hit.y, z: this.hit.z, nx, ny, nz });
           continue;

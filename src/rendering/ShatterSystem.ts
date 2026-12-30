@@ -56,6 +56,7 @@ const _euler = new THREE.Euler();
 export class ShatterSystem {
   readonly root = new THREE.Group();
   private readonly enemyMesh: THREE.InstancedMesh;
+  private readonly challengerMesh: THREE.InstancedMesh;
   private readonly glassMesh: THREE.InstancedMesh;
   private readonly bottleMesh: THREE.InstancedMesh;
   private readonly monitorMesh: THREE.InstancedMesh;
@@ -63,6 +64,7 @@ export class ShatterSystem {
   private cursor = 0;
   private activeCount = 0;
   private lastEnemyCount = 0;
+  private lastChallengerCount = 0;
   private lastGlassCount = 0;
   private lastBottleCount = 0;
   private lastMonitorCount = 0;
@@ -72,12 +74,13 @@ export class ShatterSystem {
     this.geo = makeShardGeometry();
 
     this.enemyMesh = new THREE.InstancedMesh(this.geo, mats.enemyShard, POOL_SIZE);
+    this.challengerMesh = new THREE.InstancedMesh(this.geo, mats.challengerShard, POOL_SIZE);
     this.glassMesh = new THREE.InstancedMesh(this.geo, mats.glassShard, POOL_SIZE);
     this.bottleMesh = new THREE.InstancedMesh(this.geo, mats.bottleShard, POOL_SIZE);
     this.monitorMesh = new THREE.InstancedMesh(this.geo, mats.monitorShard, POOL_SIZE);
 
     _mat4.identity();
-    for (const m of [this.enemyMesh, this.glassMesh, this.bottleMesh, this.monitorMesh]) {
+    for (const m of [this.enemyMesh, this.challengerMesh, this.glassMesh, this.bottleMesh, this.monitorMesh]) {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false;
       m.castShadow = false;
@@ -120,10 +123,11 @@ export class ShatterSystem {
       this.shards[i].active = false;
     }
     this.lastEnemyCount = 0;
+    this.lastChallengerCount = 0;
     this.lastGlassCount = 0;
     this.lastBottleCount = 0;
     this.lastMonitorCount = 0;
-    for (const m of [this.enemyMesh, this.glassMesh, this.bottleMesh, this.monitorMesh]) {
+    for (const m of [this.enemyMesh, this.challengerMesh, this.glassMesh, this.bottleMesh, this.monitorMesh]) {
       m.count = 0;
       m.visible = false;
     }
@@ -141,7 +145,11 @@ export class ShatterSystem {
   ): void {
     const rng = new Rng(seed);
     const count =
-      kind === 'enemy' ? rng.int(26, 36) : kind === 'glass' ? rng.int(20, 30) : rng.int(14, 22);
+      kind === 'enemy' || kind === 'challenger'
+        ? rng.int(26, 36)
+        : kind === 'glass'
+          ? rng.int(20, 30)
+          : rng.int(14, 22);
 
     for (let n = 0; n < count; n++) {
       const idx = this.cursor;
@@ -156,7 +164,7 @@ export class ShatterSystem {
       let rx = 0;
       let ry = 0;
       let rz = 0;
-      if (kind === 'enemy') {
+      if (kind === 'enemy' || kind === 'challenger') {
         rx = rng.range(-0.28, 0.28);
         ry = rng.range(0.15, 1.72);
         rz = rng.range(-0.22, 0.22);
@@ -255,6 +263,7 @@ export class ShatterSystem {
     if (
       this.activeCount === 0 &&
       this.lastEnemyCount === 0 &&
+      this.lastChallengerCount === 0 &&
       this.lastGlassCount === 0 &&
       this.lastBottleCount === 0 &&
       this.lastMonitorCount === 0
@@ -263,6 +272,7 @@ export class ShatterSystem {
     }
 
     let ec = 0;
+    let cc = 0;
     let gc = 0;
     let bc = 0;
     let mc = 0;
@@ -284,6 +294,8 @@ export class ShatterSystem {
 
       if (s.kind === 'enemy') {
         this.enemyMesh.setMatrixAt(ec++, _mat4);
+      } else if (s.kind === 'challenger') {
+        this.challengerMesh.setMatrixAt(cc++, _mat4);
       } else if (s.kind === 'glass') {
         this.glassMesh.setMatrixAt(gc++, _mat4);
       } else if (s.kind === 'bottle') {
@@ -302,11 +314,13 @@ export class ShatterSystem {
     };
 
     flush(this.enemyMesh, ec, this.lastEnemyCount);
+    flush(this.challengerMesh, cc, this.lastChallengerCount);
     flush(this.glassMesh, gc, this.lastGlassCount);
     flush(this.bottleMesh, bc, this.lastBottleCount);
     flush(this.monitorMesh, mc, this.lastMonitorCount);
 
     this.lastEnemyCount = ec;
+    this.lastChallengerCount = cc;
     this.lastGlassCount = gc;
     this.lastBottleCount = bc;
     this.lastMonitorCount = mc;
@@ -314,7 +328,7 @@ export class ShatterSystem {
 
   /** Temporarily toggle instanced shard meshes visible so shaders compile during level load */
   setPrewarm(active: boolean): void {
-    for (const m of [this.enemyMesh, this.glassMesh, this.bottleMesh, this.monitorMesh]) {
+    for (const m of [this.enemyMesh, this.challengerMesh, this.glassMesh, this.bottleMesh, this.monitorMesh]) {
       m.count = active ? 1 : 0;
       m.visible = active;
     }
